@@ -1,15 +1,15 @@
 ---
 name: Feature request
-about: Đề xuất tính năng mới cho Chrome DevKit hoặc MCP Bridge
+about: Suggest a new feature or MCP tool for Chrome DevKit
 title: "[Feature] "
 labels: enhancement
 ---
 
-## Vấn đề / Nhu cầu
-Mô tả bài toán hoặc workflow mà bạn muốn hỗ trợ.
+## Problem / Use Case
+Describe the workflow or problem you would like solved.
 
-## Giải pháp đề xuất
-Mô tả tính năng hoặc MCP tool mong muốn.
+## Proposed Solution
+Describe the desired feature, UI change, or MCP tool.
 
-## Ngữ cảnh bổ sung
-Thông tin hoặc tài liệu tham khảo thêm (nếu có).
+## Additional Context
+Add any other context or references here.

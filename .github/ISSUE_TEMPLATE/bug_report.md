@@ -1,26 +1,26 @@
 ---
 name: Bug report
-about: Báo lỗi khi sử dụng Chrome DevKit Extension hoặc MCP Server
+about: Report a bug in Chrome DevKit Extension or MCP Server
 title: "[Bug] "
 labels: bug
 ---
 
-## Mô tả lỗi
-Mô tả ngắn gọn và rõ ràng lỗi gặp phải.
+## Description
+A clear and concise description of what the bug is.
 
-## Các bước tái hiện
-1. Load extension / khởi chạy MCP Bridge...
-2. Thao tác trên tab hoặc gọi MCP tool...
-3. Lỗi xảy ra.
+## Steps to Reproduce
+1. Load extension / start MCP Bridge...
+2. Perform action on tab or invoke MCP tool...
+3. Observe error.
 
-## Kết quả mong đợi
-Điều lẽ ra phải xảy ra.
+## Expected Behavior
+What you expected to happen.
 
-## Môi trường
+## Environment
 - OS: (Windows / macOS / Linux)
 - Browser: (Chrome / Edge / Brave + version)
 - Node.js version:
-- MCP Client (nếu có): (Claude Code / Codex CLI / Antigravity / khác)
+- MCP Client (if applicable): (Claude Code / Codex CLI / Antigravity / other)
 
-## Log / Ảnh chụp màn hình
-Dán log hoặc screenshot (nhớ che Auth Token / Cookie nhạy cảm).
+## Logs / Screenshots
+Paste relevant logs or screenshots (please redact any Auth Tokens or sensitive Cookies).
