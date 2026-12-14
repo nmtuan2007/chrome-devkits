@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="midnight">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chrome DevKit</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Ambient Background Glow -->
+    <div class="ambient-bg" aria-hidden="true"></div>
+
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+            <line x1="14" y1="4" x2="10" y2="20"></line>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Chrome DevKit</h1>
+          <span class="version-pill">v2.1</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-pin-domain" class="icon-btn" type="button" title="Ghim domain hiện tại" aria-label="Ghim domain hiện tại">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+          </svg>
+        </button>
+        <button id="btn-cycle-theme" class="icon-btn" type="button" title="Đổi giao diện" aria-label="Đổi giao diện">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+        <button id="btn-refresh" class="icon-btn" type="button" title="Làm mới dữ liệu" aria-label="Làm mới dữ liệu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Quick Power Bar: DevTools Full Control & MCP Bridge Status -->
+    <section class="power-bar" aria-label="Điều khiển nhanh DevTools và MCP">
+      <button id="btn-power-devtools" class="power-btn" type="button" title="Bật/Tắt chrome.debugger để MCP có toàn quyền Network, Console, CDP trên tab hiện tại">
+        <span class="power-dot"></span>
+        <span id="power-devtools-label">Bật DevTools (Full quyền)</span>
+      </button>
+      <button id="btn-power-mcp" class="mcp-status-pill" type="button" title="Mở tab cấu hình MCP Bridge">
+        <span class="mcp-dot"></span>
+        <span id="power-mcp-label">MCP: Offline</span>
+      </button>
+    </section>
+
+    <!-- Context / Domain Bar -->
+    <section class="domain-bar" aria-label="Chọn domain mục tiêu">
+      <div class="domain-input-wrap">
+        <span class="domain-globe" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+        </span>
+        <input id="domain-input" type="text" spellcheck="false" autocomplete="off" placeholder="Nhập domain (vd: github.com, localhost)..." aria-label="Domain mục tiêu">
+        <button id="btn-use-active-tab" class="chip-mini" type="button" title="Lấy domain từ tab hiện tại">Tab này</button>
+        <button id="btn-toggle-scope" class="scope-pill" type="button" title="Chuyển giữa Root domain và Host chính xác">Root</button>
+      </div>
+      <div id="pinned-domains-row" class="pinned-row hidden" aria-label="Domain đã ghim"></div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs" role="tablist" aria-label="Chức năng chính">
+      <button class="nav-tab active" role="tab" aria-selected="true" data-tab="cookies" type="button">
+        <span>Cookies</span>
+        <span id="badge-cookies-count" class="tab-badge">0</span>
+      </button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-tab="storage" type="button">
+        <span>Storage</span>
+      </button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-tab="jwt" type="button">
+        <span>JWT</span>
+        <span id="badge-jwt-count" class="tab-badge hidden">0</span>
+      </button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-tab="mcp" type="button">
+        <span>MCP</span>
+        <span id="badge-mcp-dot" class="nav-status-dot"></span>
+      </button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-tab="settings" type="button">
+        <span>Cấu hình</span>
+      </button>
+    </nav>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="main-viewport">
+      <!-- TAB 1: COOKIES -->
+      <section id="panel-cookies" class="tab-panel active" role="tabpanel">
+        <!-- Stats Row -->
+        <div class="stats-grid" id="cookie-stats">
+          <div class="stat-card">
+            <span class="stat-label">Tổng số</span>
+            <strong class="stat-value" id="stat-total">0</strong>
+          </div>
+          <div class="stat-card accent">
+            <span class="stat-label">Auth / Session</span>
+            <strong class="stat-value" id="stat-auth">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">HttpOnly</span>
+            <strong class="stat-value" id="stat-httponly">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Secure</span>
+            <strong class="stat-value" id="stat-secure">0</strong>
+          </div>
+        </div>
+
+        <!-- Export Card -->
+        <div class="card export-card">
+          <div class="card-row-between">
+            <span class="section-title">Xuất Cookie</span>
+            <div class="format-pills" id="export-format-pills" role="group" aria-label="Định dạng xuất">
+              <button type="button" class="fmt-pill active" data-format="netscape">Netscape</button>
+              <button type="button" class="fmt-pill" data-format="json">JSON</button>
+              <button type="button" class="fmt-pill" data-format="header">Header</button>
+              <button type="button" class="fmt-pill" data-format="curl">cURL</button>
+            </div>
+          </div>
+
+          <div class="path-preview-bar" title="Nhấn để chỉnh trong Cấu hình">
+            <span class="path-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+            </span>
+            <code id="export-path-preview" class="path-text">Downloads/ChromeDevKit/cookies.txt</code>
+            <button id="btn-goto-settings" class="link-btn" type="button">Đổi</button>
+          </div>
+
+          <div class="action-bar">
+            <button id="btn-export-primary" class="btn btn-primary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Tải về ngay</span>
+            </button>
+            <button id="btn-export-save-as" class="btn btn-secondary" type="button" title="Chọn thư mục lưu thủ công">Save As…</button>
+            <button id="btn-copy-cookies" class="btn btn-secondary" type="button" title="Sao chép vào Clipboard">Copy</button>
+          </div>
+
+          <div class="sub-action-bar">
+            <button id="btn-import-cookies" class="btn btn-ghost btn-sm" type="button">+ Nhập Cookie (JSON / Netscape)</button>
+            <button id="btn-add-cookie" class="btn btn-ghost btn-sm" type="button">+ Thêm mới</button>
+          </div>
+        </div>
+
+        <!-- Search & Filter -->
+        <div class="filter-bar">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="cookie-search" type="search" placeholder="Tìm tên hoặc giá trị cookie..." aria-label="Tìm kiếm cookie">
+          </div>
+          <div class="filter-chips" role="group" aria-label="Lọc cookie">
+            <button type="button" class="filter-chip active" data-filter="all">Tất cả</button>
+            <button type="button" class="filter-chip" data-filter="auth">Auth</button>
+            <button type="button" class="filter-chip" data-filter="session">Session</button>
+          </div>
+        </div>
+
+        <!-- Cookie List Container (handles Loading / Empty / Error / List) -->
+        <div id="cookie-list-container" class="list-container"></div>
+
+        <!-- Danger Footer -->
+        <div id="cookie-danger-bar" class="danger-bar hidden">
+          <button id="btn-clear-domain-cookies" class="btn btn-danger-ghost btn-sm" type="button">
+            Xóa toàn bộ cookie của domain này
+          </button>
+        </div>
+      </section>
+
+      <!-- TAB 2: STORAGE & TOOLS -->
+      <section id="panel-storage" class="tab-panel" role="tabpanel">
+        <!-- Quick Page Utilities -->
+        <div class="card">
+          <div class="card-row-between">
+            <span class="section-title">Tiện ích nhanh cho Tab hiện tại</span>
+            <span id="active-tab-badge" class="muted-pill">Sẵn sàng</span>
+          </div>
+          <div class="tools-grid">
+            <button id="btn-copy-clean-url" class="tool-tile" type="button">
+              <span class="tool-icon">✨</span>
+              <span class="tool-title">Copy Clean URL</span>
+              <span class="tool-sub">Xóa utm_, fbclid, gclid</span>
+            </button>
+            <button id="btn-copy-curl" class="tool-tile" type="button">
+              <span class="tool-icon">⚡</span>
+              <span class="tool-title">Copy cURL</span>
+              <span class="tool-sub">Kèm Cookie &amp; UA</span>
+            </button>
+            <button id="btn-copy-ua" class="tool-tile" type="button">
+              <span class="tool-icon">🧭</span>
+              <span class="tool-title">Copy User-Agent</span>
+              <span class="tool-sub">Chuỗi trình duyệt</span>
+            </button>
+            <button id="btn-clear-site-data" class="tool-tile danger" type="button">
+              <span class="tool-icon">🧹</span>
+              <span class="tool-title">Clear Site Data</span>
+              <span class="tool-sub">Cookie + Storage</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Storage Inspector -->
+        <div class="card storage-card">
+          <div class="card-row-between">
+            <div class="segmented-switch" role="group" aria-label="Loại Storage">
+              <button type="button" class="seg-btn active" data-storage="localStorage">localStorage</button>
+              <button type="button" class="seg-btn" data-storage="sessionStorage">sessionStorage</button>
+            </div>
+            <div class="inline-actions">
+              <button id="btn-export-storage" class="btn btn-ghost btn-xs" type="button" title="Xuất JSON">Xuất JSON</button>
+              <button id="btn-add-storage" class="btn btn-ghost btn-xs" type="button">+ Thêm</button>
+              <button id="btn-clear-storage" class="btn btn-danger-ghost btn-xs" type="button">Xóa hết</button>
+            </div>
+          </div>
+
+          <div class="search-wrap compact">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="storage-search" type="search" placeholder="Lọc theo key hoặc value..." aria-label="Lọc Storage">
+          </div>
+
+          <div id="storage-list-container" class="list-container"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: JWT DECODER -->
+      <section id="panel-jwt" class="tab-panel" role="tabpanel">
+        <div class="card">
+          <div class="card-row-between">
+            <span class="section-title">JWT phát hiện tự động trên trang</span>
+            <button id="btn-rescan-jwt" class="btn btn-ghost btn-xs" type="button">Quét lại</button>
+          </div>
+          <div id="detected-jwt-list" class="detected-chips"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-row-between">
+            <label for="jwt-input" class="section-title">Giải mã JWT Token</label>
+            <div class="inline-actions">
+              <button id="btn-paste-jwt" class="btn btn-ghost btn-xs" type="button">Dán Clipboard</button>
+              <button id="btn-clear-jwt" class="btn btn-ghost btn-xs" type="button">Xóa</button>
+            </div>
+          </div>
+          <textarea id="jwt-input" class="code-textarea" rows="3" spellcheck="false" placeholder="Dán chuỗi eyJhbGciOi... vào đây hoặc chọn từ danh sách phía trên"></textarea>
+        </div>
+
+        <div id="jwt-output" class="jwt-output"></div>
+      </section>
+
+      <!-- TAB 4: MCP & DEVTOOLS -->
+      <section id="panel-mcp" class="tab-panel" role="tabpanel">
+        <div class="card">
+          <div class="card-row-between">
+            <h2 class="card-heading" style="margin:0">MCP Bridge &amp; DevTools Full Control</h2>
+            <span id="mcp-conn-badge" class="muted-pill">Offline</span>
+          </div>
+
+          <div class="mcp-stats-row">
+            <div class="mcp-mini-stat">
+              <span>Lệnh MCP</span>
+              <strong id="mcp-stat-cmds">0</strong>
+            </div>
+            <div class="mcp-mini-stat">
+              <span>Network</span>
+              <strong id="mcp-stat-net">0</strong>
+            </div>
+            <div class="mcp-mini-stat">
+              <span>Console</span>
+              <strong id="mcp-stat-con">0</strong>
+            </div>
+          </div>
+
+          <div class="action-bar">
+            <button id="btn-mcp-toggle-devtools" class="btn btn-primary" type="button">
+              <span>Bật DevTools trên tab này</span>
+            </button>
+            <button id="btn-mcp-server-power" class="btn btn-secondary" type="button" title="Khởi chạy hoặc tắt Local Node.js Bridge qua Native Messaging">Start Server</button>
+            <button id="btn-mcp-reconnect" class="btn btn-secondary" type="button" title="Kết nối lại Local Bridge">Nối lại</button>
+          </div>
+
+          <div id="mcp-error-banner" class="mcp-error-banner hidden"></div>
+
+          <div id="mcp-native-install-box" class="preview-box hidden">
+            <span class="preview-label">Cài nút Start Server (chỉ cần chạy 1 lần trên Windows)</span>
+            <code id="mcp-native-install-cmd">node mcp-server/install-native-host.js</code>
+            <div class="sub-action-bar" style="margin-top:4px">
+              <button id="btn-copy-native-install" class="btn btn-primary btn-xs" type="button">Copy lệnh cài 1 lần</button>
+            </div>
+          </div>
+
+          <label class="switch-row">
+            <div>
+              <strong>Bật kết nối MCP Local Bridge</strong>
+              <span>Kết nối nền tới Node.js MCP Server trên máy</span>
+            </div>
+            <input id="mcp-enabled" type="checkbox" class="toggle-input">
+          </label>
+
+          <label class="switch-row">
+            <div>
+              <strong>Tự động bật DevTools khi AI yêu cầu</strong>
+              <span>Tự attach <code>chrome.debugger</code> cho Network, Console, CDP</span>
+            </div>
+            <input id="mcp-auto-attach" type="checkbox" class="toggle-input">
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-row-between">
+            <h2 class="card-heading" style="margin:0">Kết nối Claude Code / Codex / Antigravity</h2>
+            <button id="btn-mcp-clear-logs" class="btn btn-ghost btn-xs" type="button">Xóa log</button>
+          </div>
+
+          <div class="field-group">
+            <label for="mcp-bridge-url">WebSocket Bridge URL</label>
+            <input id="mcp-bridge-url" type="text" placeholder="ws://127.0.0.1:17389" spellcheck="false">
+          </div>
+
+          <div class="field-group">
+            <label for="mcp-token">Auth Token (bảo mật cục bộ)</label>
+            <div class="token-input-row">
+              <input id="mcp-token" type="password" spellcheck="false" autocomplete="off">
+              <button id="btn-mcp-toggle-token" class="btn btn-secondary btn-sm" type="button">Hiện</button>
+              <button id="btn-mcp-regen-token" class="btn btn-secondary btn-sm" type="button" title="Tạo token ngẫu nhiên mới">Tạo mới</button>
+              <button id="btn-mcp-copy-token" class="btn btn-secondary btn-sm" type="button">Copy</button>
+            </div>
+          </div>
+
+          <div class="sub-action-bar">
+            <button id="btn-copy-mcp-json" class="btn btn-primary btn-sm" type="button">Copy MCP Config (JSON)</button>
+            <button id="btn-copy-bridge-cmd" class="btn btn-secondary btn-sm" type="button">Copy lệnh chạy Bridge</button>
+          </div>
+          <small class="field-hint">
+            Chạy <code>npm install &amp;&amp; npm start</code> trong thư mục <code>mcp-server/</code> hoặc dán MCP Config JSON vào Claude Code / Codex / Antigravity (stdio tự khởi động bridge ngầm).
+          </small>
+        </div>
+
+        <div class="card">
+          <h2 class="card-heading">Phân quyền thao tác cho AI Agent</h2>
+
+          <label class="switch-row">
+            <div>
+              <strong>Cho phép DevTools / CDP toàn quyền</strong>
+              <span>Network, Console, DOM, Input thật, Upload, PDF, Emulation</span>
+            </div>
+            <input id="mcp-allow-debugger" type="checkbox" class="toggle-input">
+          </label>
+
+          <label class="switch-row">
+            <div>
+              <strong>Cho phép thực thi JavaScript trên trang</strong>
+              <span><code>page_execute_js</code> ở MAIN / ISOLATED world</span>
+            </div>
+            <input id="mcp-allow-eval" type="checkbox" class="toggle-input">
+          </label>
+
+          <label class="switch-row">
+            <div>
+              <strong>Cho phép ghi/xóa Cookie &amp; Storage</strong>
+              <span>Sửa/xóa HttpOnly cookies, localStorage, sessionStorage</span>
+            </div>
+            <input id="mcp-allow-cookies" type="checkbox" class="toggle-input">
+          </label>
+
+          <label class="switch-row">
+            <div>
+              <strong>Chế độ chỉ đọc (Read-Only Lock)</strong>
+              <span>Chặn tạm thời mọi lệnh ghi, click, navigate, eval</span>
+            </div>
+            <input id="mcp-readonly" type="checkbox" class="toggle-input">
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-row-between">
+            <h2 class="card-heading" style="margin:0">Nhật ký lệnh MCP gần đây</h2>
+          </div>
+          <div id="mcp-activity-list" class="mcp-activity-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: SETTINGS -->
+      <section id="panel-settings" class="tab-panel" role="tabpanel">
+        <form id="settings-form" class="settings-stack" novalidate>
+          <!-- Download Config -->
+          <div class="card">
+            <h2 class="card-heading">Cấu hình tải về (Downloads)</h2>
+
+            <div class="field-group">
+              <label for="set-subfolder">Thư mục con trong Downloads</label>
+              <input id="set-subfolder" type="text" placeholder="Để trống nếu muốn lưu thẳng vào Downloads/">
+              <div class="token-chips" data-target="set-subfolder">
+                <button type="button" class="token-chip" data-value="">(Gốc Downloads)</button>
+                <button type="button" class="token-chip" data-value="ChromeDevKit">ChromeDevKit</button>
+                <button type="button" class="token-chip" data-value="Cookies">Cookies</button>
+                <button type="button" class="token-chip" data-value="Exports/{domain}">Exports/{domain}</button>
+              </div>
+              <small class="field-hint">Tự động loại bỏ ký tự không hợp lệ hoặc <code>..</code> để an toàn.</small>
+            </div>
+
+            <div class="field-group">
+              <label for="set-template">Mẫu tên file</label>
+              <input id="set-template" type="text" placeholder="{domain}_cookies.{ext}">
+              <div class="token-chips" id="template-token-chips">
+                <button type="button" class="token-chip" data-insert="{domain}">{domain}</button>
+                <button type="button" class="token-chip" data-insert="{host}">{host}</button>
+                <button type="button" class="token-chip" data-insert="{date}">{date}</button>
+                <button type="button" class="token-chip" data-insert="{time}">{time}</button>
+                <button type="button" class="token-chip" data-insert="{format}">{format}</button>
+                <button type="button" class="token-chip" data-insert="{ext}">{ext}</button>
+              </div>
+            </div>
+
+            <div class="preview-box">
+              <span class="preview-label">Đường dẫn lưu dự kiến:</span>
+              <code id="settings-path-preview">Downloads/ChromeDevKit/example.com_cookies.txt</code>
+            </div>
+
+            <div class="two-col">
+              <div class="field-group">
+                <label for="set-default-format">Định dạng mặc định</label>
+                <select id="set-default-format">
+                  <option value="netscape">Netscape (.txt)</option>
+                  <option value="json">JSON (.json)</option>
+                  <option value="header">Cookie Header (.txt)</option>
+                  <option value="curl">cURL Snippet (.sh)</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="set-conflict">Khi file đã tồn tại</label>
+                <select id="set-conflict">
+                  <option value="overwrite">Ghi đè (Overwrite)</option>
+                  <option value="uniquify">Tự đánh số (1, 2…)</option>
+                  <option value="prompt">Hỏi xác nhận</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="switch-row">
+              <div>
+                <strong>Luôn mở hộp thoại "Save As"</strong>
+                <span>Hỏi nơi lưu mỗi lần nhấn nút tải chính</span>
+              </div>
+              <input id="set-always-save-as" type="checkbox" class="toggle-input">
+            </label>
+          </div>
+
+          <!-- Cookie Behavior -->
+          <div class="card">
+            <h2 class="card-heading">Tùy chọn Cookie &amp; Xuất dữ liệu</h2>
+
+            <label class="switch-row">
+              <div>
+                <strong>Tự động lấy Root Domain</strong>
+                <span>Vd: <code>music.youtube.com</code> → <code>youtube.com</code></span>
+              </div>
+              <input id="set-auto-root" type="checkbox" class="toggle-input">
+            </label>
+
+            <label class="switch-row">
+              <div>
+                <strong>Bao gồm cookie của subdomain</strong>
+                <span>Xuất cả cookie gắn với các tên miền phụ</span>
+              </div>
+              <input id="set-include-subdomains" type="checkbox" class="toggle-input">
+            </label>
+
+            <label class="switch-row">
+              <div>
+                <strong>Bao gồm Session cookies</strong>
+                <span>Cookie không có ngày hết hạn cố định</span>
+              </div>
+              <input id="set-include-session" type="checkbox" class="toggle-input">
+            </label>
+
+            <label class="switch-row">
+              <div>
+                <strong>Bao gồm cookie đã hết hạn</strong>
+                <span>Giữ lại cả cookie có expiry trong quá khứ</span>
+              </div>
+              <input id="set-include-expired" type="checkbox" class="toggle-input">
+            </label>
+
+            <label class="switch-row">
+              <div>
+                <strong>Kèm dòng chú thích đầu file Netscape</strong>
+                <span>Thêm header <code># Netscape HTTP Cookie File</code></span>
+              </div>
+              <input id="set-netscape-header" type="checkbox" class="toggle-input">
+            </label>
+          </div>
+
+          <!-- Theme -->
+          <div class="card">
+            <h2 class="card-heading">Giao diện (Theme)</h2>
+            <div class="theme-picker" role="radiogroup" aria-label="Chọn giao diện">
+              <button type="button" class="theme-card active" data-theme-choice="midnight">
+                <span class="swatch swatch-midnight"></span>
+                <span>Midnight</span>
+              </button>
+              <button type="button" class="theme-card" data-theme-choice="aurora">
+                <span class="swatch swatch-aurora"></span>
+                <span>Aurora</span>
+              </button>
+              <button type="button" class="theme-card" data-theme-choice="light">
+                <span class="swatch swatch-light"></span>
+                <span>Crisp Light</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="settings-footer-actions">
+            <button id="btn-reset-settings" class="btn btn-danger-ghost" type="button">Khôi phục mặc định</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <!-- Reusable Modal -->
+    <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h3 id="modal-title">Tiêu đề</h3>
+          <button id="modal-close" class="icon-btn" type="button" aria-label="Đóng">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="src/popup.js"></script>
+</body>
+</html>
