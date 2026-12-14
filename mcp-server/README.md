@@ -2,6 +2,8 @@
 
 Local Node.js bridge connecting **Chrome DevKit** (MV3 extension) to **Claude Code**, **Codex CLI**, and **Antigravity** over MCP (`stdio` and `Streamable HTTP`).
 
+For full extension & tool documentation, see the [root README](../README.md).
+
 ## 1. Install Dependencies
 
 ```bash
@@ -30,14 +32,14 @@ After that, clicking **Start Server** / **Stop Server** inside the extension's *
 
 ### Option A — Stdio MCP (Recommended; auto-starts Local Bridge daemon)
 
-Use the token shown in the extension's **MCP** tab:
+Use the token shown in the extension's **MCP** tab and replace `<PATH_TO_REPO>` with your local clone path:
 
 ```json
 {
   "mcpServers": {
     "chrome-devkit": {
       "command": "node",
-      "args": ["c:/Working/SourceCode/Github/nmtuan200793/chrome-devkits/mcp-server/index.js"],
+      "args": ["<PATH_TO_REPO>/mcp-server/index.js"],
       "env": {
         "CHROME_DEVKIT_PORT": "17389",
         "CHROME_DEVKIT_TOKEN": "<PASTE_TOKEN_FROM_EXTENSION>"
@@ -60,4 +62,11 @@ node mcp-server/bridge.js --port 17389 --token <PASTE_TOKEN_FROM_EXTENSION>
 Endpoints:
 - Extension WebSocket: `ws://127.0.0.1:17389/extension`
 - Streamable HTTP MCP: `http://127.0.0.1:17389/mcp` (pass `Authorization: Bearer <TOKEN>`)
+- RPC HTTP: `http://127.0.0.1:17389/rpc` (pass `Authorization: Bearer <TOKEN>`)
 - Health check: `http://127.0.0.1:17389/health`
+
+## 4. Run Tests
+
+```bash
+npm test
+```
