@@ -23,6 +23,7 @@ import {
   tryDecodeValue
 } from "./cookies-codec.js";
 import { decodeJwt, isJwt } from "./jwt.js";
+import { getLocale, normalizeLanguage, t } from "./i18n.js";
 
 /* ==========================================================================
    State
@@ -30,6 +31,8 @@ import { decodeJwt, isJwt } from "./jwt.js";
 
 const state = {
   settings: { ...DEFAULT_SETTINGS },
+  activeMainTab: "site-data", // site-data | mcp | settings
+  activeSiteSubTab: "cookies", // cookies | storage | jwt
   activeTab: null,
   activeHost: "",
   targetDomain: "",
@@ -55,6 +58,66 @@ const state = {
   clearConfirmTimer: null,
   mcpStatus: null
 };
+
+/* ==========================================================================
+   i18n Helpers
+   ========================================================================== */
+
+function currentLang() {
+  return normalizeLanguage(state.settings?.language);
+}
+
+function tr(key, vars = {}) {
+  return t(currentLang(), key, vars);
+}
+
+function formatDurationLocalized(ms) {
+  const abs = Math.abs(ms);
+  const sec = Math.floor(abs / 1000);
+  if (sec < 60) return tr("durSec", { n: sec });
+  const min = Math.floor(sec / 60);
+  if (min < 60) return tr("durMin", { n: min });
+  const hr = Math.floor(min / 60);
+  if (hr < 48) return tr("durHourMin", { h: hr, m: min % 60 });
+  const days = Math.floor(hr / 24);
+  return tr("durDayHour", { d: days, h: hr % 24 });
+}
+
+function applyTranslations() {
+  const lang = currentLang();
+  document.documentElement.lang = lang;
+
+  document.querySelectorAll("[data-i18n]").forEach((node) => {
+    node.textContent = tr(node.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => {
+    node.placeholder = tr(node.dataset.i18nPlaceholder);
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((node) => {
+    node.title = tr(node.dataset.i18nTitle);
+  });
+  document.querySelectorAll("[data-i18n-aria]").forEach((node) => {
+    node.setAttribute("aria-label", tr(node.dataset.i18nAria));
+  });
+}
+
+function refreshAllLocalizedViews() {
+  applyTranslations();
+  syncActiveTabBadge();
+  syncDomainBar();
+  updatePathPreviews();
+  renderCookieList();
+  renderStorageList();
+  renderDetectedJwts();
+  renderJwtOutput($("jwt-input")?.value || "");
+  if (state.mcpStatus) renderMcpStatus(state.mcpStatus);
+
+  const tokenInput = $("mcp-token");
+  const toggleBtn = $("btn-mcp-toggle-token");
+  if (tokenInput && toggleBtn) {
+    toggleBtn.textContent = tokenInput.type === "password" ? tr("showBtn") : tr("hideBtn");
+  }
+}
 
 /* ==========================================================================
    DOM Helpers (XSS-safe)
@@ -92,13 +155,13 @@ function showToast(message, type = "ok") {
   }, 2800);
 }
 
-async function copyText(text, successMsg = "Đã sao chép vào Clipboard!") {
+async function copyText(text, successMsg = tr("toastCopied")) {
   try {
     await navigator.clipboard.writeText(text);
     showToast(successMsg, "ok");
     return true;
   } catch (err) {
-    showToast(`Không thể sao chép: ${err.message}`, "err");
+    showToast(tr("toastCopyFailed", { error: err.message }), "err");
     return false;
   }
 }
@@ -131,6 +194,7 @@ function applyTheme(theme) {
 }
 
 function switchTab(tabId) {
+  state.activeMainTab = tabId;
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     const active = btn.dataset.tab === tabId;
     btn.classList.toggle("active", active);
@@ -141,9 +205,34 @@ function switchTab(tabId) {
   });
 }
 
+function switchSiteSubTab(subtabId) {
+  state.activeSiteSubTab = subtabId;
+  document.querySelectorAll(".sub-tab").forEach((btn) => {
+    const active = btn.dataset.subtab === subtabId;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll(".sub-panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.id === `subpanel-${subtabId}`);
+  });
+}
+
 /* ==========================================================================
    Active Tab & Domain Context
    ========================================================================== */
+
+function syncActiveTabBadge() {
+  const badge = $("active-tab-badge");
+  if (!badge) return;
+  const info = extractHostFromUrl(state.activeTab?.url || "");
+  if (info.valid) {
+    badge.textContent = info.host;
+    badge.title = state.activeTab.url;
+  } else {
+    badge.textContent = tr("activeTabSystem");
+    badge.title = state.activeTab?.url || tr("activeTabNoHttp");
+  }
+}
 
 async function detectActiveTab() {
   try {
@@ -152,14 +241,7 @@ async function detectActiveTab() {
     const info = extractHostFromUrl(tab?.url || "");
     state.activeHost = info.valid ? info.host : "";
 
-    const badge = $("active-tab-badge");
-    if (info.valid) {
-      badge.textContent = info.host;
-      badge.title = tab.url;
-    } else {
-      badge.textContent = "Trang hệ thống";
-      badge.title = tab?.url || "Không có tab HTTP/HTTPS";
-    }
+    syncActiveTabBadge();
 
     if (state.activeHost) {
       state.useRootScope = Boolean(state.settings.autoRootDomain);
@@ -170,6 +252,7 @@ async function detectActiveTab() {
   } catch {
     state.activeTab = null;
     state.activeHost = "";
+    syncActiveTabBadge();
   }
   syncDomainBar();
 }
@@ -177,7 +260,7 @@ async function detectActiveTab() {
 function syncDomainBar() {
   $("domain-input").value = state.targetDomain;
   const scopeBtn = $("btn-toggle-scope");
-  scopeBtn.textContent = state.useRootScope ? "Root" : "Host";
+  scopeBtn.textContent = state.useRootScope ? tr("scopeRoot") : tr("scopeHost");
   scopeBtn.classList.toggle("is-root", state.useRootScope);
 
   const isPinned =
@@ -185,7 +268,8 @@ function syncDomainBar() {
     state.settings.pinnedDomains.includes(state.targetDomain.toLowerCase());
   const pinBtn = $("btn-pin-domain");
   pinBtn.classList.toggle("is-pinned", isPinned);
-  pinBtn.title = isPinned ? "Bỏ ghim domain này" : "Ghim domain hiện tại";
+  pinBtn.title = isPinned ? tr("unpinDomainTitle") : tr("pinDomainTitle");
+  pinBtn.setAttribute("aria-label", pinBtn.title);
 
   renderPinnedDomains();
   updatePathPreviews();
@@ -255,11 +339,12 @@ function updatePathPreviews() {
     : settingsPreview.displayPath;
 
   const primaryBtnLabel = $("btn-export-primary").querySelector("span");
-  primaryBtnLabel.textContent = state.settings.alwaysSaveAs ? "Lưu thành…" : "Tải về ngay";
+  primaryBtnLabel.textContent = state.settings.alwaysSaveAs ? tr("saveAsEllipsis") : tr("downloadNow");
 }
 
 function populateSettingsForm() {
   const s = state.settings;
+  if ($("set-language")) $("set-language").value = normalizeLanguage(s.language);
   $("set-subfolder").value = s.downloadSubfolder;
   $("set-template").value = s.filenameTemplate;
   $("set-default-format").value = s.defaultFormat;
@@ -277,6 +362,7 @@ function populateSettingsForm() {
 function readSettingsDraftFromForm() {
   return {
     ...state.settings,
+    language: $("set-language")?.value || state.settings.language,
     downloadSubfolder: $("set-subfolder").value,
     filenameTemplate: $("set-template").value,
     defaultFormat: $("set-default-format").value,
@@ -291,6 +377,7 @@ function readSettingsDraftFromForm() {
 }
 
 async function persistSettingsFromForm() {
+  const prevLang = currentLang();
   const prevSub = state.settings.includeSubdomains;
   const prevSess = state.settings.includeSessionCookies;
   const prevExp = state.settings.includeExpiredCookies;
@@ -299,6 +386,11 @@ async function persistSettingsFromForm() {
   state.selectedFormat = state.settings.defaultFormat;
   syncFormatPills();
   updatePathPreviews();
+
+  if (prevLang !== currentLang()) {
+    refreshAllLocalizedViews();
+    showToast(tr("toastLanguageUpdated"), "ok");
+  }
 
   if (
     prevSub !== state.settings.includeSubdomains ||
@@ -344,7 +436,7 @@ async function loadCookies() {
     applyCookieFilters();
   } catch (err) {
     state.cookiesLoading = false;
-    state.cookiesError = err.message || "Không thể đọc cookies từ trình duyệt.";
+    state.cookiesError = err.message || tr("errCookieReadFallback");
     state.rawCookies = [];
     state.filteredCookies = [];
     updateCookieStats();
@@ -417,12 +509,12 @@ function renderCookieList() {
         "div",
         { className: "state-box error" },
         el("div", { className: "state-icon" }, "⚠️"),
-        el("strong", {}, "Lỗi đọc cookie"),
+        el("strong", {}, tr("cookieReadError")),
         el("p", {}, state.cookiesError),
         el(
           "button",
           { type: "button", className: "btn btn-secondary btn-sm", onClick: loadCookies },
-          "Thử lại"
+          tr("retryBtn")
         )
       )
     );
@@ -435,12 +527,8 @@ function renderCookieList() {
         "div",
         { className: "state-box" },
         el("div", { className: "state-icon" }, "🌐"),
-        el("strong", {}, "Chưa chọn domain"),
-        el(
-          "p",
-          {},
-          "Mở một trang web HTTP/HTTPS hoặc nhập tên miền vào thanh phía trên để xem và xuất cookie."
-        )
+        el("strong", {}, tr("noDomainTitle")),
+        el("p", {}, tr("noDomainDesc"))
       )
     );
     return;
@@ -452,13 +540,13 @@ function renderCookieList() {
         "div",
         { className: "state-box" },
         el("div", { className: "state-icon" }, "🍪"),
-        el("strong", {}, "Không tìm thấy cookie phù hợp"),
+        el("strong", {}, tr("noCookiesTitle")),
         el(
           "p",
           {},
           state.rawCookies.length > 0
-            ? "Có cookie nhưng đang bị ẩn bởi bộ lọc tìm kiếm hoặc cấu hình lọc."
-            : `Chưa có cookie nào cho ${state.targetDomain}. Bạn có thể đăng nhập trên trang hoặc nhập cookie thủ công.`
+            ? tr("noCookiesFilteredDesc")
+            : tr("noCookiesEmptyDesc", { domain: state.targetDomain })
         ),
         el(
           "button",
@@ -467,13 +555,14 @@ function renderCookieList() {
             className: "btn btn-secondary btn-sm",
             onClick: () => openImportCookiesModal()
           },
-          "+ Nhập Cookie"
+          tr("importCookiesBtn")
         )
       )
     );
     return;
   }
 
+  const locale = getLocale(currentLang());
   const cards = state.filteredCookies.map((c) => {
     const key = `${c.domain}|${c.path}|${c.name}`;
     const isExpanded = state.expandedCookies.has(key);
@@ -502,7 +591,7 @@ function renderCookieList() {
           c.secure ? el("span", { className: "tag tag-sec" }, "Secure") : null,
           c.session || !c.expirationDate ? el("span", { className: "tag tag-sess" }, "Session") : null
         ),
-        el("div", { className: "item-preview" }, c.value || "(trống)")
+        el("div", { className: "item-preview" }, c.value || tr("emptyValue"))
       ),
       el(
         "div",
@@ -515,20 +604,20 @@ function renderCookieList() {
           {
             type: "button",
             className: "btn btn-ghost btn-xs",
-            title: "Sao chép giá trị",
-            onClick: () => copyText(c.value, `Đã copy giá trị ${c.name}`)
+            title: tr("copyValueTitle"),
+            onClick: () => copyText(c.value, tr("toastCopiedName", { name: c.name }))
           },
-          "Copy"
+          tr("copyBtn")
         ),
         el(
           "button",
           {
             type: "button",
             className: "btn btn-danger-ghost btn-xs",
-            title: "Xóa cookie này",
+            title: tr("deleteCookieTitle"),
             onClick: () => removeSingleCookie(c)
           },
-          "Xóa"
+          tr("deleteBtn")
         )
       )
     );
@@ -538,8 +627,8 @@ function renderCookieList() {
     }
 
     const expiryText = c.expirationDate
-      ? new Date(c.expirationDate * 1000).toLocaleString("vi-VN")
-      : "Khi đóng trình duyệt (Session)";
+      ? new Date(c.expirationDate * 1000).toLocaleString(locale)
+      : tr("sessionExpiry");
 
     const details = el(
       "div",
@@ -547,17 +636,17 @@ function renderCookieList() {
       el(
         "div",
         { className: "meta-grid" },
-        el("div", { className: "meta-cell" }, el("span", {}, "Domain"), el("code", {}, c.domain)),
-        el("div", { className: "meta-cell" }, el("span", {}, "Path"), el("code", {}, c.path || "/")),
-        el("div", { className: "meta-cell" }, el("span", {}, "Hết hạn"), el("code", {}, expiryText)),
-        el("div", { className: "meta-cell" }, el("span", {}, "SameSite"), el("code", {}, c.sameSite || "unspecified"))
+        el("div", { className: "meta-cell" }, el("span", {}, tr("metaDomain")), el("code", {}, c.domain)),
+        el("div", { className: "meta-cell" }, el("span", {}, tr("metaPath")), el("code", {}, c.path || "/")),
+        el("div", { className: "meta-cell" }, el("span", {}, tr("metaExpires")), el("code", {}, expiryText)),
+        el("div", { className: "meta-cell" }, el("span", {}, tr("metaSameSite")), el("code", {}, c.sameSite || "unspecified"))
       ),
-      el("div", { className: "value-box" }, c.value || "(empty)"),
+      el("div", { className: "value-box" }, c.value || tr("emptyValue")),
       decodedInfo && decodedInfo.kind !== "raw" && decodedInfo.kind !== "empty" && decodedInfo.kind !== "jwt"
         ? el(
             "div",
             {},
-            el("span", { className: "field-hint" }, `Giải mã (${decodedInfo.kind}):`),
+            el("span", { className: "field-hint" }, tr("decodedKindLabel", { kind: decodedInfo.kind })),
             el("div", { className: "value-box" }, decodedInfo.decoded)
           )
         : null,
@@ -572,7 +661,7 @@ function renderCookieList() {
                 className: "btn btn-secondary btn-xs",
                 onClick: () => openJwtInDecoder(c.value)
               },
-              "Giải mã JWT"
+              tr("decodeJwtBtn")
             )
           : null,
         el(
@@ -582,16 +671,16 @@ function renderCookieList() {
             className: "btn btn-secondary btn-xs",
             onClick: () => openCookieEditorModal(c)
           },
-          "Sửa"
+          tr("editBtn")
         ),
         el(
           "button",
           {
             type: "button",
             className: "btn btn-ghost btn-xs",
-            onClick: () => copyText(`${c.name}=${c.value}`, "Đã copy cặp key=value")
+            onClick: () => copyText(`${c.name}=${c.value}`, tr("toastCopiedKeyVal"))
           },
-          "Copy key=value"
+          tr("copyKeyValueBtn")
         )
       )
     );
@@ -610,27 +699,27 @@ async function removeSingleCookie(cookie) {
       name: cookie.name,
       storeId: cookie.storeId
     });
-    showToast(`Đã xóa cookie "${cookie.name}"`, "ok");
+    showToast(tr("toastCookieDeleted", { name: cookie.name }), "ok");
     await loadCookies();
   } catch (err) {
-    showToast(`Lỗi xóa cookie: ${err.message}`, "err");
+    showToast(tr("toastCookieDeleteErr", { error: err.message }), "err");
   }
 }
 
 async function clearDomainCookies() {
   if (!state.clearConfirmArmed) {
     state.clearConfirmArmed = true;
-    $("btn-clear-domain-cookies").textContent = "Nhấn lần nữa để xác nhận XÓA HẾT!";
+    $("btn-clear-domain-cookies").textContent = tr("clearDomainCookiesConfirm");
     clearTimeout(state.clearConfirmTimer);
     state.clearConfirmTimer = setTimeout(() => {
       state.clearConfirmArmed = false;
-      $("btn-clear-domain-cookies").textContent = "Xóa toàn bộ cookie của domain này";
+      $("btn-clear-domain-cookies").textContent = tr("clearDomainCookies");
     }, 3500);
     return;
   }
 
   state.clearConfirmArmed = false;
-  $("btn-clear-domain-cookies").textContent = "Xóa toàn bộ cookie của domain này";
+  $("btn-clear-domain-cookies").textContent = tr("clearDomainCookies");
 
   let deleted = 0;
   for (const c of state.filteredCookies) {
@@ -645,7 +734,7 @@ async function clearDomainCookies() {
       // continue removing remaining cookies
     }
   }
-  showToast(`Đã xóa ${deleted} cookies của ${state.targetDomain}`, "ok");
+  showToast(tr("toastCookiesCleared", { count: deleted, domain: state.targetDomain }), "ok");
   await loadCookies();
 }
 
@@ -689,14 +778,14 @@ function exportCookiesDownload(forceSaveAs = false) {
     },
     (downloadId) => {
       if (chrome.runtime.lastError) {
-        showToast(`Lỗi tải file: ${chrome.runtime.lastError.message}`, "err");
+        showToast(tr("toastDownloadErr", { error: chrome.runtime.lastError.message }), "err");
         return;
       }
       if (downloadId) {
         showToast(
           saveAs
-            ? `Đang lưu ${pathInfo.filename}…`
-            : `Đã lưu ${state.filteredCookies.length} cookies → ${pathInfo.displayPath}`,
+            ? tr("toastDownloadSaving", { filename: pathInfo.filename })
+            : tr("toastDownloadSaved", { count: state.filteredCookies.length, path: pathInfo.displayPath }),
           "ok"
         );
       }
@@ -708,7 +797,13 @@ function copyExportedCookies() {
   if (!state.filteredCookies.length) return;
   const formatId = state.selectedFormat;
   const content = formatCookiesByType(formatId, state.filteredCookies, getExportContext());
-  copyText(content, `Đã copy ${state.filteredCookies.length} cookies (${FORMAT_META[formatId].shortLabel})`);
+  copyText(
+    content,
+    tr("toastCopiedCookies", {
+      count: state.filteredCookies.length,
+      format: FORMAT_META[formatId].shortLabel
+    })
+  );
 }
 
 /* ==========================================================================
@@ -722,14 +817,33 @@ function openCookieEditorModal(existing = null) {
     ? Math.floor(existing.expirationDate)
     : Math.floor(Date.now() / 1000) + 86400 * 30;
 
-  const nameInput = el("input", { type: "text", value: existing?.name || "", placeholder: "vd: session_id", required: "true" });
-  const valueInput = el("textarea", { className: "code-textarea", rows: "3", placeholder: "Giá trị cookie..." }, existing?.value || "");
+  const nameInput = el("input", {
+    type: "text",
+    value: existing?.name || "",
+    placeholder: tr("cookieNamePlaceholder"),
+    required: "true"
+  });
+  const valueInput = el(
+    "textarea",
+    { className: "code-textarea", rows: "3", placeholder: tr("cookieValuePlaceholder") },
+    existing?.value || ""
+  );
   const domainInput = el("input", { type: "text", value: defaultDomain, placeholder: "example.com" });
   const pathInput = el("input", { type: "text", value: existing?.path || "/" });
-  const expInput = el("input", { type: "number", value: existing?.session ? "" : String(defaultExp), placeholder: "Để trống = Session cookie" });
+  const expInput = el("input", {
+    type: "number",
+    value: existing?.session ? "" : String(defaultExp),
+    placeholder: tr("cookieExpPlaceholder")
+  });
 
-  const secureCheck = el("input", { type: "checkbox", ...(existing ? (existing.secure ? { checked: "true" } : {}) : { checked: "true" }) });
-  const httpOnlyCheck = el("input", { type: "checkbox", ...(existing?.httpOnly ? { checked: "true" } : {}) });
+  const secureCheck = el("input", {
+    type: "checkbox",
+    ...(existing ? (existing.secure ? { checked: "true" } : {}) : { checked: "true" })
+  });
+  const httpOnlyCheck = el("input", {
+    type: "checkbox",
+    ...(existing?.httpOnly ? { checked: "true" } : {})
+  });
 
   const form = el(
     "form",
@@ -740,7 +854,7 @@ function openCookieEditorModal(existing = null) {
         const name = nameInput.value.trim();
         const domain = domainInput.value.trim();
         if (!name || !domain) {
-          showToast("Tên cookie và domain không được trống.", "warn");
+          showToast(tr("toastCookieRequired"), "warn");
           return;
         }
         const secure = secureCheck.checked;
@@ -769,23 +883,26 @@ function openCookieEditorModal(existing = null) {
           }
           await chrome.cookies.set(payload);
           closeModal();
-          showToast(isEdit ? `Đã cập nhật "${name}"` : `Đã thêm cookie "${name}"`, "ok");
+          showToast(
+            isEdit ? tr("toastCookieUpdated", { name }) : tr("toastCookieAdded", { name }),
+            "ok"
+          );
           if (!state.targetDomain) await setTargetDomain(domain, false);
           else await loadCookies();
         } catch (err) {
-          showToast(`Lỗi lưu cookie: ${err.message}`, "err");
+          showToast(tr("toastCookieSaveErr", { error: err.message }), "err");
         }
       }
     },
-    el("div", { className: "field-group" }, el("label", {}, "Tên Cookie"), nameInput),
-    el("div", { className: "field-group" }, el("label", {}, "Giá trị"), valueInput),
+    el("div", { className: "field-group" }, el("label", {}, tr("cookieNameLabel")), nameInput),
+    el("div", { className: "field-group" }, el("label", {}, tr("cookieValueLabel")), valueInput),
     el(
       "div",
       { className: "two-col" },
-      el("div", { className: "field-group" }, el("label", {}, "Domain"), domainInput),
-      el("div", { className: "field-group" }, el("label", {}, "Path"), pathInput)
+      el("div", { className: "field-group" }, el("label", {}, tr("metaDomain")), domainInput),
+      el("div", { className: "field-group" }, el("label", {}, tr("metaPath")), pathInput)
     ),
-    el("div", { className: "field-group" }, el("label", {}, "Expiration (Unix timestamp, trống = Session)"), expInput),
+    el("div", { className: "field-group" }, el("label", {}, tr("cookieExpLabel")), expInput),
     el(
       "div",
       { className: "modal-checks" },
@@ -795,22 +912,26 @@ function openCookieEditorModal(existing = null) {
     el(
       "div",
       { className: "modal-actions" },
-      el("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: closeModal }, "Hủy"),
-      el("button", { type: "submit", className: "btn btn-primary btn-sm" }, isEdit ? "Lưu thay đổi" : "Thêm Cookie")
+      el("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: closeModal }, tr("cancelBtn")),
+      el(
+        "button",
+        { type: "submit", className: "btn btn-primary btn-sm" },
+        isEdit ? tr("saveChangesBtn") : tr("addCookieSubmit")
+      )
     )
   );
 
-  openModal(isEdit ? `Sửa Cookie: ${existing.name}` : "Thêm Cookie mới", form);
+  openModal(isEdit ? tr("cookieModalEdit", { name: existing.name }) : tr("cookieModalAdd"), form);
 }
 
 function openImportCookiesModal() {
   const textarea = el("textarea", {
     className: "code-textarea",
     rows: "7",
-    placeholder: "Dán nội dung JSON array, Netscape cookies.txt, hoặc chuỗi Cookie Header (key=val; ...) vào đây..."
+    placeholder: tr("importPlaceholder")
   });
   const fileInput = el("input", { type: "file", accept: ".txt,.json", className: "hidden" });
-  const statusHint = el("small", { className: "field-hint" }, "Hỗ trợ JSON (Puppeteer/EditThisCookie), Netscape cookies.txt, và Cookie Header.");
+  const statusHint = el("small", { className: "field-hint" }, tr("importHint"));
 
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files?.[0];
@@ -832,7 +953,7 @@ function openImportCookiesModal() {
 
         const parsed = parseImportedCookies(textarea.value, fallbackUrl);
         if (!parsed.cookies.length) {
-          showToast(parsed.warnings[0] || "Không có cookie hợp lệ để nhập.", "warn");
+          showToast(parsed.warnings[0] || tr("toastImportNoValid"), "warn");
           return;
         }
 
@@ -849,8 +970,8 @@ function openImportCookiesModal() {
         closeModal();
         showToast(
           failed > 0
-            ? `Đã nhập ${success} cookies (${failed} lỗi).`
-            : `Đã nhập thành công ${success} cookies (${parsed.format.toUpperCase()})!`,
+            ? tr("toastImportPartial", { success, failed })
+            : tr("toastImportSuccess", { success, format: parsed.format.toUpperCase() }),
           failed > 0 ? "warn" : "ok"
         );
         if (!state.targetDomain && parsed.cookies[0]?.domain) {
@@ -867,7 +988,7 @@ function openImportCookiesModal() {
       el(
         "button",
         { type: "button", className: "btn btn-secondary btn-xs", onClick: () => fileInput.click() },
-        "Chọn file…"
+        tr("chooseFileBtn")
       )
     ),
     fileInput,
@@ -875,12 +996,12 @@ function openImportCookiesModal() {
     el(
       "div",
       { className: "modal-actions" },
-      el("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: closeModal }, "Hủy"),
-      el("button", { type: "submit", className: "btn btn-primary btn-sm" }, "Nhập vào trình duyệt")
+      el("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: closeModal }, tr("cancelBtn")),
+      el("button", { type: "submit", className: "btn btn-primary btn-sm" }, tr("importSubmitBtn"))
     )
   );
 
-  openModal("Nhập Cookie (Import)", form);
+  openModal(tr("importModalTitle"), form);
 }
 
 /* ==========================================================================
@@ -891,6 +1012,14 @@ function canScriptActiveTab() {
   return Boolean(state.activeTab?.id) && !isRestrictedUrl(state.activeTab?.url);
 }
 
+function updateStorageBadge() {
+  const total =
+    (state.storageEntries.localStorage?.length || 0) +
+    (state.storageEntries.sessionStorage?.length || 0);
+  const badge = $("badge-storage-count");
+  if (badge) badge.textContent = String(total);
+}
+
 async function loadPageStorage() {
   state.storageLoading = true;
   state.storageError = "";
@@ -899,6 +1028,7 @@ async function loadPageStorage() {
   if (!canScriptActiveTab()) {
     state.storageLoading = false;
     state.storageEntries = { localStorage: [], sessionStorage: [] };
+    updateStorageBadge();
     renderStorageList();
     refreshJwtDetection();
     return;
@@ -936,19 +1066,21 @@ async function loadPageStorage() {
     };
     const activeErr = data?.[state.storageType]?.error;
     if (activeErr) state.storageError = activeErr;
+    updateStorageBadge();
     renderStorageList();
     refreshJwtDetection();
   } catch (err) {
     state.storageLoading = false;
-    state.storageError = err.message || "Không thể truy cập Storage trên trang này.";
+    state.storageError = err.message || tr("errStorageReadFallback");
     state.storageEntries = { localStorage: [], sessionStorage: [] };
+    updateStorageBadge();
     renderStorageList();
   }
 }
 
 async function mutatePageStorage(action, key = "", value = "") {
   if (!canScriptActiveTab()) {
-    showToast("Không hỗ trợ chỉnh sửa Storage trên trang hệ thống.", "warn");
+    showToast(tr("toastStorageRestricted"), "warn");
     return false;
   }
   try {
@@ -965,7 +1097,7 @@ async function mutatePageStorage(action, key = "", value = "") {
     await loadPageStorage();
     return true;
   } catch (err) {
-    showToast(`Lỗi cập nhật ${state.storageType}: ${err.message}`, "err");
+    showToast(tr("toastStorageUpdateErr", { type: state.storageType, error: err.message }), "err");
     return false;
   }
 }
@@ -986,8 +1118,8 @@ function renderStorageList() {
         "div",
         { className: "state-box" },
         el("div", { className: "state-icon" }, "🛡️"),
-        el("strong", {}, "Trang bị hạn chế bởi Chrome"),
-        el("p", {}, "Mở một trang web HTTP/HTTPS thông thường để kiểm tra và chỉnh sửa localStorage / sessionStorage.")
+        el("strong", {}, tr("restrictedTitle")),
+        el("p", {}, tr("restrictedDesc"))
       )
     );
     return;
@@ -999,9 +1131,9 @@ function renderStorageList() {
         "div",
         { className: "state-box error" },
         el("div", { className: "state-icon" }, "⚠️"),
-        el("strong", {}, "Không thể đọc Storage"),
+        el("strong", {}, tr("storageReadError")),
         el("p", {}, state.storageError),
-        el("button", { type: "button", className: "btn btn-secondary btn-sm", onClick: loadPageStorage }, "Thử lại")
+        el("button", { type: "button", className: "btn btn-secondary btn-sm", onClick: loadPageStorage }, tr("retryBtn"))
       )
     );
     return;
@@ -1019,8 +1151,8 @@ function renderStorageList() {
         "div",
         { className: "state-box" },
         el("div", { className: "state-icon" }, "📦"),
-        el("strong", {}, `${state.storageType} đang trống`),
-        el("p", {}, q ? "Không có key nào khớp từ khóa tìm kiếm." : "Trang này chưa lưu dữ liệu nào tại đây.")
+        el("strong", {}, tr("storageEmptyTitle", { type: state.storageType })),
+        el("p", {}, q ? tr("storageEmptySearch") : tr("storageEmptyNone"))
       )
     );
     return;
@@ -1045,7 +1177,7 @@ function renderStorageList() {
         "div",
         { className: "item-main" },
         el("div", { className: "item-title-row" }, el("span", { className: "item-name", title: it.key }, it.key)),
-        el("div", { className: "item-preview" }, it.value || "(trống)")
+        el("div", { className: "item-preview" }, it.value || tr("emptyValue"))
       ),
       el(
         "div",
@@ -1055,9 +1187,9 @@ function renderStorageList() {
           {
             type: "button",
             className: "btn btn-ghost btn-xs",
-            onClick: () => copyText(it.value, `Đã copy ${it.key}`)
+            onClick: () => copyText(it.value, tr("toastCopiedName", { name: it.key }))
           },
-          "Copy"
+          tr("copyBtn")
         ),
         el(
           "button",
@@ -1066,11 +1198,11 @@ function renderStorageList() {
             className: "btn btn-danger-ghost btn-xs",
             onClick: async () => {
               if (await mutatePageStorage("remove", it.key)) {
-                showToast(`Đã xóa "${it.key}"`, "ok");
+                showToast(tr("toastStorageRemoved", { key: it.key }), "ok");
               }
             }
           },
-          "Xóa"
+          tr("deleteBtn")
         )
       )
     );
@@ -1084,12 +1216,12 @@ function renderStorageList() {
       el(
         "div",
         { className: "item-details" },
-        el("div", { className: "value-box" }, it.value || "(empty)"),
+        el("div", { className: "value-box" }, it.value || tr("emptyValue")),
         decodedInfo && decodedInfo.kind !== "raw" && decodedInfo.kind !== "empty" && decodedInfo.kind !== "jwt"
           ? el(
               "div",
               {},
-              el("span", { className: "field-hint" }, `Định dạng (${decodedInfo.kind}):`),
+              el("span", { className: "field-hint" }, tr("formattedKindLabel", { kind: decodedInfo.kind })),
               el("div", { className: "value-box" }, decodedInfo.decoded)
             )
           : null,
@@ -1104,7 +1236,7 @@ function renderStorageList() {
                   className: "btn btn-secondary btn-xs",
                   onClick: () => openJwtInDecoder(it.value)
                 },
-                "Giải mã JWT"
+                tr("decodeJwtBtn")
               )
             : null,
           el(
@@ -1114,7 +1246,7 @@ function renderStorageList() {
               className: "btn btn-secondary btn-xs",
               onClick: () => openStorageEditorModal(it)
             },
-            "Sửa"
+            tr("editBtn")
           )
         )
       )
@@ -1126,8 +1258,16 @@ function renderStorageList() {
 
 function openStorageEditorModal(existing = null) {
   const isEdit = Boolean(existing);
-  const keyInput = el("input", { type: "text", value: existing?.key || "", placeholder: "Tên key..." });
-  const valInput = el("textarea", { className: "code-textarea", rows: "5", placeholder: "Giá trị..." }, existing?.value || "");
+  const keyInput = el("input", {
+    type: "text",
+    value: existing?.key || "",
+    placeholder: tr("storageKeyPlaceholder")
+  });
+  const valInput = el(
+    "textarea",
+    { className: "code-textarea", rows: "5", placeholder: tr("storageValPlaceholder") },
+    existing?.value || ""
+  );
 
   const form = el(
     "form",
@@ -1137,7 +1277,7 @@ function openStorageEditorModal(existing = null) {
         e.preventDefault();
         const k = keyInput.value.trim();
         if (!k) {
-          showToast("Tên key không được trống.", "warn");
+          showToast(tr("toastStorageKeyRequired"), "warn");
           return;
         }
         if (isEdit && existing.key !== k) {
@@ -1146,27 +1286,35 @@ function openStorageEditorModal(existing = null) {
         const ok = await mutatePageStorage("set", k, valInput.value);
         if (ok) {
           closeModal();
-          showToast(isEdit ? `Đã cập nhật "${k}"` : `Đã thêm "${k}"`, "ok");
+          showToast(
+            isEdit ? tr("toastStorageUpdated", { key: k }) : tr("toastStorageAdded", { key: k }),
+            "ok"
+          );
         }
       }
     },
-    el("div", { className: "field-group" }, el("label", {}, `Key (${state.storageType})`), keyInput),
-    el("div", { className: "field-group" }, el("label", {}, "Value"), valInput),
+    el("div", { className: "field-group" }, el("label", {}, tr("storageKeyLabel", { type: state.storageType })), keyInput),
+    el("div", { className: "field-group" }, el("label", {}, tr("cookieValueLabel")), valInput),
     el(
       "div",
       { className: "modal-actions" },
-      el("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: closeModal }, "Hủy"),
-      el("button", { type: "submit", className: "btn btn-primary btn-sm" }, "Lưu")
+      el("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: closeModal }, tr("cancelBtn")),
+      el("button", { type: "submit", className: "btn btn-primary btn-sm" }, tr("saveBtn"))
     )
   );
 
-  openModal(isEdit ? `Sửa ${state.storageType}` : `Thêm vào ${state.storageType}`, form);
+  openModal(
+    isEdit
+      ? tr("storageModalEdit", { type: state.storageType })
+      : tr("storageModalAdd", { type: state.storageType }),
+    form
+  );
 }
 
 function exportStorageJson() {
   const items = state.storageEntries[state.storageType] || [];
   if (!items.length) {
-    showToast(`${state.storageType} đang trống.`, "warn");
+    showToast(tr("toastStorageEmpty", { type: state.storageType }), "warn");
     return;
   }
   const obj = {};
@@ -1191,9 +1339,9 @@ function exportStorageJson() {
     },
     (id) => {
       if (chrome.runtime.lastError) {
-        showToast(`Lỗi tải file: ${chrome.runtime.lastError.message}`, "err");
+        showToast(tr("toastDownloadErr", { error: chrome.runtime.lastError.message }), "err");
       } else if (id) {
-        showToast(`Đã xuất ${items.length} keys → ${pathInfo.displayPath}`, "ok");
+        showToast(tr("toastStorageExported", { count: items.length, path: pathInfo.displayPath }), "ok");
       }
     }
   );
@@ -1230,9 +1378,7 @@ function refreshJwtDetection() {
 function renderDetectedJwts() {
   const container = $("detected-jwt-list");
   if (!state.detectedJwts.length) {
-    container.replaceChildren(
-      el("span", { className: "field-hint" }, "Chưa phát hiện JWT trong Cookies hay Storage của trang hiện tại.")
-    );
+    container.replaceChildren(el("span", { className: "field-hint" }, tr("noJwtDetected")));
     return;
   }
 
@@ -1258,7 +1404,8 @@ function renderDetectedJwts() {
 function openJwtInDecoder(token) {
   $("jwt-input").value = token.trim().replace(/^Bearer\s+/i, "");
   renderJwtOutput($("jwt-input").value);
-  switchTab("jwt");
+  switchTab("site-data");
+  switchSiteSubTab("jwt");
 }
 
 function renderJwtOutput(rawToken) {
@@ -1270,8 +1417,8 @@ function renderJwtOutput(rawToken) {
         "div",
         { className: "state-box" },
         el("div", { className: "state-icon" }, "🔑"),
-        el("strong", {}, "Sẵn sàng giải mã JWT"),
-        el("p", {}, "Dán token JWT vào ô phía trên hoặc chọn token được tự động phát hiện.")
+        el("strong", {}, tr("jwtReadyTitle")),
+        el("p", {}, tr("jwtReadyDesc"))
       )
     );
     return;
@@ -1279,27 +1426,41 @@ function renderJwtOutput(rawToken) {
 
   const res = decodeJwt(trimmed);
   if (!res.valid) {
+    const errMessage =
+      res.errorCode === "invalid_format"
+        ? tr("jwtInvalidFormat")
+        : tr("jwtDecodeFailed", { error: res.errorDetail || res.error });
     container.replaceChildren(
       el(
         "div",
         { className: "state-box error" },
         el("div", { className: "state-icon" }, "⚠️"),
-        el("strong", {}, "Token không hợp lệ"),
-        el("p", {}, res.error)
+        el("strong", {}, tr("jwtInvalidTitle")),
+        el("p", {}, errMessage)
       )
     );
     return;
   }
 
+  let expText = tr("jwtNoExp");
+  if (res.expStatus === "valid" && typeof res.expDiffMs === "number") {
+    expText = tr("jwtValid", { duration: formatDurationLocalized(res.expDiffMs) });
+  } else if (res.expStatus === "expired" && typeof res.expDiffMs === "number") {
+    expText = tr("jwtExpired", { duration: formatDurationLocalized(res.expDiffMs) });
+  } else if (res.expStatus === "not-yet-valid") {
+    expText = tr("jwtNotYetValid");
+  }
+
   const headerJson = JSON.stringify(res.header, null, 2);
   const payloadJson = JSON.stringify(res.payload, null, 2);
+  const locale = getLocale(currentLang());
 
   container.replaceChildren(
     el(
       "div",
       { className: `jwt-status-banner ${res.expStatus}` },
-      el("span", {}, res.expText),
-      res.expiresAt ? el("span", {}, res.expiresAt.toLocaleString("vi-VN")) : null
+      el("span", {}, expText),
+      res.expiresAt ? el("span", {}, res.expiresAt.toLocaleString(locale)) : null
     ),
     el(
       "div",
@@ -1307,11 +1468,11 @@ function renderJwtOutput(rawToken) {
       el(
         "div",
         { className: "card-row-between" },
-        el("span", { className: "section-title" }, "Header"),
+        el("span", { className: "section-title" }, tr("jwtHeader")),
         el(
           "button",
-          { type: "button", className: "btn btn-ghost btn-xs", onClick: () => copyText(headerJson, "Đã copy JWT Header") },
-          "Copy"
+          { type: "button", className: "btn btn-ghost btn-xs", onClick: () => copyText(headerJson, tr("toastJwtHeaderCopied")) },
+          tr("copyBtn")
         )
       ),
       el("pre", { className: "json-pre" }, headerJson)
@@ -1322,11 +1483,11 @@ function renderJwtOutput(rawToken) {
       el(
         "div",
         { className: "card-row-between" },
-        el("span", { className: "section-title" }, "Payload"),
+        el("span", { className: "section-title" }, tr("jwtPayload")),
         el(
           "button",
-          { type: "button", className: "btn btn-ghost btn-xs", onClick: () => copyText(payloadJson, "Đã copy JWT Payload") },
-          "Copy"
+          { type: "button", className: "btn btn-ghost btn-xs", onClick: () => copyText(payloadJson, tr("toastJwtPayloadCopied")) },
+          tr("copyBtn")
         )
       ),
       el("pre", { className: "json-pre" }, payloadJson)
@@ -1350,24 +1511,20 @@ function renderMcpStatus(status) {
   const attachedInfo = (status.attachedTabs || []).find((t) => t.tabId === activeTabId);
   const isDevToolsOn = Boolean(attachedInfo);
 
-  // Quick Power Bar: DevTools button
   const powerBtn = $("btn-power-devtools");
   const powerLabel = $("power-devtools-label");
   if (powerBtn && powerLabel) {
     powerBtn.classList.toggle("active", isDevToolsOn);
-    powerLabel.textContent = isDevToolsOn
-      ? "DevTools: ĐANG BẬT (Full quyền)"
-      : "Bật DevTools (Full quyền)";
+    powerLabel.textContent = isDevToolsOn ? tr("devtoolsActiveBtn") : tr("devtoolsEnableBtn");
   }
 
-  // Quick Power Bar: MCP status pill & tab dot
   const wsStatus = status.mcpEnabled ? status.wsStatus || "disconnected" : "disabled";
   const statusLabelMap = {
-    connected: "MCP: Online",
-    connecting: "MCP: Đang nối...",
-    disconnected: "MCP: Offline",
-    error: "MCP: Lỗi kết nối",
-    disabled: "MCP: Đang tắt"
+    connected: tr("mcpOnline"),
+    connecting: tr("mcpConnecting"),
+    disconnected: tr("mcpOffline"),
+    error: tr("mcpError"),
+    disabled: tr("mcpDisabled")
   };
 
   const mcpPill = $("btn-power-mcp");
@@ -1375,13 +1532,12 @@ function renderMcpStatus(status) {
   const navDot = $("badge-mcp-dot");
   if (mcpPill && mcpLabel) {
     mcpPill.className = `mcp-status-pill ${wsStatus}`;
-    mcpLabel.textContent = statusLabelMap[wsStatus] || "MCP: Offline";
+    mcpLabel.textContent = statusLabelMap[wsStatus] || tr("mcpOffline");
   }
   if (navDot) {
     navDot.className = `nav-status-dot ${wsStatus}`;
   }
 
-  // MCP Tab controls
   const connBadge = $("mcp-conn-badge");
   if (connBadge) {
     connBadge.textContent = statusLabelMap[wsStatus] || wsStatus;
@@ -1395,16 +1551,14 @@ function renderMcpStatus(status) {
 
   const panelToggleBtn = $("btn-mcp-toggle-devtools");
   if (panelToggleBtn) {
-    panelToggleBtn.textContent = isDevToolsOn
-      ? "Tắt DevTools trên tab này"
-      : "Bật DevTools trên tab này";
+    panelToggleBtn.textContent = isDevToolsOn ? tr("mcpDisableTabBtn") : tr("mcpEnableTabBtn");
     panelToggleBtn.className = isDevToolsOn ? "btn btn-danger-ghost" : "btn btn-primary";
   }
 
   const serverPowerBtn = $("btn-mcp-server-power");
   if (serverPowerBtn) {
     const isConnected = wsStatus === "connected";
-    serverPowerBtn.textContent = isConnected ? "Stop Server" : "Start Server";
+    serverPowerBtn.textContent = isConnected ? tr("stopServerBtn") : tr("startServerBtn");
     serverPowerBtn.className = isConnected ? "btn btn-danger-ghost" : "btn btn-secondary";
   }
 
@@ -1422,16 +1576,16 @@ function renderMcpStatus(status) {
     }
   }
 
-  // Activity log list
   const logList = $("mcp-activity-list");
   if (logList) {
     const logs = status.activityLogs || [];
+    const locale = getLocale(currentLang());
     if (!logs.length) {
-      logList.replaceChildren(el("div", { className: "mcp-activity-empty" }, "Chưa có lệnh MCP nào được thực thi."));
+      logList.replaceChildren(el("div", { className: "mcp-activity-empty" }, tr("mcpActivityEmpty")));
     } else {
       logList.replaceChildren(
         ...logs.map((item) => {
-          const timeStr = new Date(item.time).toLocaleTimeString("vi-VN", { hour12: false });
+          const timeStr = new Date(item.time).toLocaleTimeString(locale, { hour12: false });
           return el(
             "div",
             { className: `mcp-activity-item ${item.status}` },
@@ -1473,7 +1627,7 @@ async function persistMcpSettingsFromForm() {
 
 async function toggleDevToolsOnActiveTab() {
   if (!state.activeTab?.id) {
-    showToast("Không có tab đang mở.", "warn");
+    showToast(tr("toastNoOpenTab"), "warn");
     return;
   }
   try {
@@ -1481,14 +1635,9 @@ async function toggleDevToolsOnActiveTab() {
       type: "TOGGLE_DEBUGGER",
       tabId: state.activeTab.id
     });
-    if (!res?.ok) throw new Error(res?.error || "Lỗi không xác định");
+    if (!res?.ok) throw new Error(res?.error || tr("errUnknown"));
     renderMcpStatus(res.status);
-    showToast(
-      res.result?.attached
-        ? "Đã bật DevTools Full Quyền trên tab này!"
-        : "Đã tắt DevTools trên tab này.",
-      "ok"
-    );
+    showToast(res.result?.attached ? tr("toastDevtoolsOn") : tr("toastDevtoolsOff"), "ok");
   } catch (err) {
     showToast(err.message, "err");
   }
@@ -1512,18 +1661,15 @@ async function toggleBridgeServerPower() {
         const cmd = `node mcp-server/install-native-host.js ${extId}`;
         if ($("mcp-native-install-cmd")) $("mcp-native-install-cmd").textContent = cmd;
         $("mcp-native-install-box")?.classList.remove("hidden");
-        showToast("Cần chạy lệnh cài Native Host 1 lần để bật nút Start Server!", "warn");
+        showToast(tr("toastNativeHostRequired"), "warn");
       } else {
-        showToast(res?.error || "Thao tác thất bại.", "err");
+        showToast(res?.error || tr("toastOperationFailed"), "err");
       }
       return;
     }
 
     $("mcp-native-install-box")?.classList.add("hidden");
-    showToast(
-      isConnected ? "Đã dừng Local Bridge Server." : "Đã khởi động Local Bridge Server!",
-      "ok"
-    );
+    showToast(isConnected ? tr("toastBridgeStopped") : tr("toastBridgeStarted"), "ok");
   } catch (err) {
     showToast(err.message, "err");
   } finally {
@@ -1568,9 +1714,14 @@ function buildMcpClientConfigJson() {
    ========================================================================== */
 
 function bindEvents() {
-  // Navigation tabs
+  // Primary 3 Navigation tabs
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // Unified Site Data sub-tabs (Cookies / Storage / JWT)
+  document.querySelectorAll(".sub-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchSiteSubTab(btn.dataset.subtab));
   });
 
   // Quick Power Bar (DevTools + MCP)
@@ -1582,21 +1733,21 @@ function bindEvents() {
   $("btn-mcp-server-power").addEventListener("click", toggleBridgeServerPower);
   $("btn-copy-native-install").addEventListener("click", () => {
     const cmd = $("mcp-native-install-cmd")?.textContent || "";
-    copyText(cmd, "Đã copy lệnh cài Native Host! Chạy 1 lần trong thư mục repo.");
+    copyText(cmd, tr("toastNativeCmdCopied"));
   });
   $("btn-mcp-reconnect").addEventListener("click", async () => {
     await persistMcpSettingsFromForm();
     const res = await sendBgMessage({ type: "RECONNECT_BRIDGE" });
     if (res?.ok) {
       renderMcpStatus(res.status);
-      showToast("Đang kết nối lại Local Bridge...", "ok");
+      showToast(tr("toastBridgeReconnecting"), "ok");
     }
   });
   $("btn-mcp-clear-logs").addEventListener("click", async () => {
     const res = await sendBgMessage({ type: "CLEAR_LOGS", tabId: state.activeTab?.id });
     if (res?.ok) {
       renderMcpStatus(res.status);
-      showToast("Đã xóa log MCP & DevTools!", "ok");
+      showToast(tr("toastLogsCleared"), "ok");
     }
   });
 
@@ -1619,22 +1770,22 @@ function bindEvents() {
     const input = $("mcp-token");
     const isHidden = input.type === "password";
     input.type = isHidden ? "text" : "password";
-    $("btn-mcp-toggle-token").textContent = isHidden ? "Ẩn" : "Hiện";
+    $("btn-mcp-toggle-token").textContent = isHidden ? tr("hideBtn") : tr("showBtn");
   });
 
   $("btn-mcp-regen-token").addEventListener("click", async () => {
     const nextToken = generateMcpToken();
     $("mcp-token").value = nextToken;
     await persistMcpSettingsFromForm();
-    showToast("Đã tạo Auth Token mới!", "ok");
+    showToast(tr("toastTokenRegenerated"), "ok");
   });
 
   $("btn-mcp-copy-token").addEventListener("click", () => {
-    copyText(state.settings.mcpToken || "", "Đã copy Auth Token!");
+    copyText(state.settings.mcpToken || "", tr("toastTokenCopied"));
   });
 
   $("btn-copy-mcp-json").addEventListener("click", () => {
-    copyText(buildMcpClientConfigJson(), "Đã copy MCP Config JSON! Nhớ thay <PATH_TO_REPO>.");
+    copyText(buildMcpClientConfigJson(), tr("toastMcpJsonCopied"));
   });
 
   $("btn-copy-bridge-cmd").addEventListener("click", () => {
@@ -1649,7 +1800,7 @@ function bindEvents() {
     const cmd = token
       ? `node mcp-server/bridge.js --port ${port} --token ${token}`
       : `node mcp-server/bridge.js --port ${port}`;
-    copyText(cmd, "Đã copy lệnh chạy Bridge!");
+    copyText(cmd, tr("toastBridgeCmdCopied"));
   });
 
   chrome.runtime.onMessage.addListener((message) => {
@@ -1662,7 +1813,7 @@ function bindEvents() {
   $("btn-pin-domain").addEventListener("click", async () => {
     const dom = state.targetDomain?.toLowerCase();
     if (!dom) {
-      showToast("Chưa có domain để ghim.", "warn");
+      showToast(tr("toastNoDomainPin"), "warn");
       return;
     }
     const current = state.settings.pinnedDomains || [];
@@ -1670,7 +1821,10 @@ function bindEvents() {
     const nextPins = exists ? current.filter((d) => d !== dom) : [dom, ...current];
     state.settings = await saveSettings({ pinnedDomains: nextPins });
     syncDomainBar();
-    showToast(exists ? `Đã bỏ ghim ${dom}` : `Đã ghim ${dom}`, "ok");
+    showToast(
+      exists ? tr("toastDomainUnpinned", { domain: dom }) : tr("toastDomainPinned", { domain: dom }),
+      "ok"
+    );
   });
 
   $("btn-cycle-theme").addEventListener("click", async () => {
@@ -1678,13 +1832,13 @@ function bindEvents() {
     const next = order[(order.indexOf(state.settings.theme) + 1) % order.length];
     state.settings = await saveSettings({ theme: next });
     applyTheme(next);
-    showToast(`Giao diện: ${next}`, "info");
+    showToast(tr("toastThemeChanged", { theme: next }), "info");
   });
 
   $("btn-refresh").addEventListener("click", async () => {
     await detectActiveTab();
     await Promise.all([loadCookies(), loadPageStorage()]);
-    showToast("Đã làm mới dữ liệu!", "ok");
+    showToast(tr("toastRefreshed"), "ok");
   });
 
   // Domain bar
@@ -1697,7 +1851,7 @@ function bindEvents() {
 
   $("btn-use-active-tab").addEventListener("click", async () => {
     await detectActiveTab();
-    await Promise.all([loadCookies(), refreshMcpStatus()]);
+    await Promise.all([loadCookies(), loadPageStorage(), refreshMcpStatus()]);
   });
 
   $("btn-toggle-scope").addEventListener("click", () => {
@@ -1707,7 +1861,7 @@ function bindEvents() {
     setTargetDomain(base, nextRoot);
   });
 
-  // Cookies tab actions
+  // Cookies sub-panel actions
   document.querySelectorAll("#export-format-pills .fmt-pill").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.selectedFormat = btn.dataset.format;
@@ -1737,32 +1891,32 @@ function bindEvents() {
     });
   });
 
-  // Storage & Tools tab
+  // Quick Site Actions (unified inside Site Data tab)
   $("btn-copy-clean-url").addEventListener("click", () => {
     if (!state.activeTab?.url || isRestrictedUrl(state.activeTab.url)) {
-      showToast("Tab hiện tại không có URL HTTP/HTTPS.", "warn");
+      showToast(tr("toastNoHttpTab"), "warn");
       return;
     }
     const { url, removed } = cleanTrackingParams(state.activeTab.url);
     copyText(
       url,
-      removed > 0 ? `Đã copy Clean URL (xóa ${removed} tracking params)` : "Đã copy URL (không có tracking params)"
+      removed > 0 ? tr("toastCleanUrlRemoved", { count: removed }) : tr("toastCleanUrlSame")
     );
   });
 
   $("btn-copy-curl").addEventListener("click", () => {
     const ctx = getExportContext();
     const cmd = formatCookiesByType("curl", state.filteredCookies, ctx);
-    copyText(cmd, "Đã copy lệnh cURL!");
+    copyText(cmd, tr("toastCurlCopied"));
   });
 
   $("btn-copy-ua").addEventListener("click", () => {
-    copyText(navigator.userAgent, "Đã copy User-Agent!");
+    copyText(navigator.userAgent, tr("toastUaCopied"));
   });
 
   $("btn-clear-site-data").addEventListener("click", () => {
     if (!state.targetDomain) {
-      showToast("Chưa có domain mục tiêu.", "warn");
+      showToast(tr("toastNoTargetDomain"), "warn");
       return;
     }
     const confirmBox = el(
@@ -1771,12 +1925,12 @@ function bindEvents() {
       el(
         "p",
         { style: "margin:0;color:var(--text-secondary)" },
-        `Thao tác này sẽ xóa toàn bộ Cookies của "${state.targetDomain}" và xóa localStorage / sessionStorage của tab hiện tại.`
+        tr("clearSiteConfirmDesc", { domain: state.targetDomain })
       ),
       el(
         "div",
         { className: "modal-actions" },
-        el("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: closeModal }, "Hủy"),
+        el("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: closeModal }, tr("cancelBtn")),
         el(
           "button",
           {
@@ -1807,16 +1961,17 @@ function bindEvents() {
               }
               closeModal();
               await Promise.all([loadCookies(), loadPageStorage()]);
-              showToast(`Đã dọn sạch ${count} cookies & Storage!`, "ok");
+              showToast(tr("toastSiteDataCleared", { count }), "ok");
             }
           },
-          "Xóa sạch dữ liệu trang"
+          tr("clearSiteConfirmBtn")
         )
       )
     );
-    openModal("Xác nhận Clear Site Data", confirmBox);
+    openModal(tr("clearSiteConfirmTitle"), confirmBox);
   });
 
+  // Storage sub-panel
   document.querySelectorAll(".seg-btn[data-storage]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.storageType = btn.dataset.storage;
@@ -1835,18 +1990,18 @@ function bindEvents() {
   $("btn-clear-storage").addEventListener("click", async () => {
     const items = state.storageEntries[state.storageType] || [];
     if (!items.length) {
-      showToast(`${state.storageType} đang trống.`, "warn");
+      showToast(tr("toastStorageEmpty", { type: state.storageType }), "warn");
       return;
     }
     if (await mutatePageStorage("clear")) {
-      showToast(`Đã xóa toàn bộ ${state.storageType}!`, "ok");
+      showToast(tr("toastStorageCleared", { type: state.storageType }), "ok");
     }
   });
 
-  // JWT tab
+  // JWT sub-panel
   $("btn-rescan-jwt").addEventListener("click", async () => {
     await Promise.all([loadCookies(), loadPageStorage()]);
-    showToast(`Tìm thấy ${state.detectedJwts.length} JWT token`, "ok");
+    showToast(tr("toastJwtScanned", { count: state.detectedJwts.length }), "ok");
   });
 
   $("jwt-input").addEventListener("input", (e) => renderJwtOutput(e.target.value));
@@ -1860,12 +2015,13 @@ function bindEvents() {
       $("jwt-input").value = text;
       renderJwtOutput(text);
     } catch {
-      showToast("Trình duyệt chặn đọc Clipboard tự động, hãy nhấn Ctrl+V.", "warn");
+      showToast(tr("toastClipboardBlocked"), "warn");
     }
   });
 
-  // Settings form
+  // Configurations form
   const settingInputs = [
+    "set-language",
     "set-subfolder",
     "set-template",
     "set-default-format",
@@ -1879,6 +2035,7 @@ function bindEvents() {
   ];
   for (const id of settingInputs) {
     const node = $(id);
+    if (!node) continue;
     node.addEventListener("input", updatePathPreviews);
     node.addEventListener("change", persistSettingsFromForm);
   }
@@ -1887,7 +2044,7 @@ function bindEvents() {
     chip.addEventListener("click", async () => {
       $("set-subfolder").value = chip.dataset.value;
       await persistSettingsFromForm();
-      showToast("Đã cập nhật thư mục lưu", "ok");
+      showToast(tr("toastSubfolderUpdated"), "ok");
     });
   });
 
@@ -1908,7 +2065,7 @@ function bindEvents() {
       const choice = btn.dataset.themeChoice;
       state.settings = await saveSettings({ theme: choice });
       applyTheme(choice);
-      showToast(`Đã chọn giao diện ${choice}`, "ok");
+      showToast(tr("toastThemeChanged", { theme: choice }), "ok");
     });
   });
 
@@ -1918,10 +2075,10 @@ function bindEvents() {
     populateSettingsForm();
     populateMcpForm();
     syncFormatPills();
-    syncDomainBar();
+    refreshAllLocalizedViews();
     applyCookieFilters();
     refreshMcpStatus();
-    showToast("Đã khôi phục cấu hình mặc định!", "ok");
+    showToast(tr("toastSettingsReset"), "ok");
   });
 
   // Modal close events
@@ -1940,15 +2097,20 @@ async function init() {
   state.settings = await loadSettings();
   state.selectedFormat = state.settings.defaultFormat;
 
+  applyTranslations();
   populateSettingsForm();
   populateMcpForm();
   syncFormatPills();
   bindEvents();
 
-  if (window.location.hash === "#settings") {
+  const hash = window.location.hash;
+  if (hash === "#settings" || hash === "#configurations") {
     switchTab("settings");
-  } else if (window.location.hash === "#mcp") {
+  } else if (hash === "#mcp") {
     switchTab("mcp");
+  } else if (hash === "#storage" || hash === "#jwt" || hash === "#cookies") {
+    switchTab("site-data");
+    switchSiteSubTab(hash.slice(1));
   }
 
   await detectActiveTab();

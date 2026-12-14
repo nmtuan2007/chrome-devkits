@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Chrome DevKit",
   "version": "2.1.0",
-  "description": "Bộ công cụ hỗ trợ trình duyệt cục bộ & MCP Bridge toàn quyền: Cookies, Storage, JWT, cURL, DevTools CDP và AI Agent Control.",
+  "description": "Local browser developer toolkit & full-control MCP Bridge: Site Data (Cookies, Storage, JWT), cURL, DevTools CDP, and AI Agent Control.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

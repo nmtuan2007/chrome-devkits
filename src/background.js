@@ -120,7 +120,7 @@ async function updateBadge() {
 async function resolveTab(tabId) {
   if (typeof tabId === "number" && Number.isInteger(tabId)) {
     const tab = await chrome.tabs.get(tabId);
-    if (!tab) throw new Error(`Không tìm thấy tab ${tabId}.`);
+    if (!tab) throw new Error(`Tab ${tabId} not found.`);
     return tab;
   }
   const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -129,28 +129,28 @@ async function resolveTab(tabId) {
   if (anyActive) return anyActive;
   const all = await chrome.tabs.query({});
   if (all.length > 0) return all[0];
-  throw new Error("Không có tab trình duyệt nào đang mở.");
+  throw new Error("No open browser tab found.");
 }
 
 function assertScriptableTab(tab) {
-  if (!tab?.id) throw new Error("Tab không hợp lệ.");
+  if (!tab?.id) throw new Error("Invalid tab.");
   if (isRestrictedUrl(tab.url || "")) {
-    throw new Error(`Chrome chặn thao tác trên URL nội bộ: ${tab.url || "(unknown)"}`);
+    throw new Error(`Chrome restricts actions on internal URL: ${tab.url || "(unknown)"}`);
   }
 }
 
 function assertWriteAllowed(capability = "write") {
   if (runtime.settings?.mcpReadOnly) {
-    throw new Error("MCP đang ở chế độ Read-Only. Hãy tắt Read-Only trong Chrome DevKit để ghi/thực thi.");
+    throw new Error("MCP is in Read-Only mode. Disable Read-Only in Chrome DevKit to write or execute.");
   }
   if (capability === "cookies" && runtime.settings?.mcpAllowCookiesWrite === false) {
-    throw new Error("Quyền ghi Cookie qua MCP đang bị tắt trong cấu hình.");
+    throw new Error("Cookie write permission via MCP is disabled in settings.");
   }
   if (capability === "eval" && runtime.settings?.mcpAllowJsEval === false) {
-    throw new Error("Quyền thực thi JavaScript qua MCP đang bị tắt trong cấu hình.");
+    throw new Error("JavaScript execution permission via MCP is disabled in settings.");
   }
   if (capability === "debugger" && runtime.settings?.mcpAllowDebugger === false) {
-    throw new Error("Quyền DevTools/Debugger qua MCP đang bị tắt trong cấu hình.");
+    throw new Error("DevTools/Debugger permission via MCP is disabled in settings.");
   }
 }
 
@@ -204,10 +204,10 @@ async function attachDebugger(tabId) {
     const msg = err?.message || String(err);
     if (msg.includes("Another debugger is already attached")) {
       throw new Error(
-        "Tab này đang mở sẵn F12 DevTools hoặc có debugger khác gắn vào. Hãy đóng F12 DevTools trên tab đó rồi thử bật lại."
+        "F12 DevTools or another debugger is already attached to this tab. Close F12 DevTools on that tab and try again."
       );
     }
-    throw new Error(`Không thể gắn DevTools debugger: ${msg}`);
+    throw new Error(`Unable to attach DevTools debugger: ${msg}`);
   }
 
   ensureTabLogStore(tab.id);
@@ -223,7 +223,7 @@ async function attachDebugger(tabId) {
   } catch (err) {
     await chrome.debugger.detach({ tabId: tab.id }).catch(() => {});
     runtime.attachedTabs.delete(tab.id);
-    throw new Error(`Đã attach nhưng lỗi khởi tạo CDP domains: ${err.message}`);
+    throw new Error(`Attached debugger, but failed to initialize CDP domains: ${err.message}`);
   }
 
   logActivity("devtools_attach", "ok", `Tab #${tab.id} (${tab.url})`);
@@ -260,11 +260,11 @@ async function ensureDebuggerAttached(tabId) {
   const tab = await resolveTab(tabId);
   if (runtime.attachedTabs.has(tab.id)) return tab;
   if (runtime.settings?.mcpAllowDebugger === false) {
-    throw new Error("Quyền DevTools/Debugger đang bị tắt trong cấu hình Chrome DevKit.");
+    throw new Error("DevTools/Debugger permission is disabled in Chrome DevKit settings.");
   }
   if (!runtime.settings?.mcpAutoAttachDebugger) {
     throw new Error(
-      "DevTools Debugger chưa được bật trên tab này. Hãy nhấn nút 'Bật DevTools' trên popup hoặc gọi tool devtools_toggle."
+      "DevTools Debugger is not enabled on this tab. Click 'Enable DevTools' in the popup or call devtools_toggle."
     );
   }
   await attachDebugger(tab.id);
@@ -446,7 +446,7 @@ const COMMAND_HANDLERS = {
       await chrome.tabs.goForward(tab.id);
     } else {
       if (!url || typeof url !== "string") {
-        throw new Error("Cần cung cấp url hợp lệ cho action='goto'.");
+        throw new Error("A valid url is required for action='goto'.");
       }
       updatedTab = await chrome.tabs.update(tab.id, { url });
     }
@@ -568,7 +568,7 @@ const COMMAND_HANDLERS = {
       tab.id,
       (m, sel, limit) => {
         const target = sel ? document.querySelector(sel) : document.documentElement;
-        if (!target) return { found: false, error: `Không tìm thấy selector: ${sel}` };
+        if (!target) return { found: false, error: `Selector not found: ${sel}` };
 
         if (m === "html") {
           const html = target.outerHTML || "";
@@ -676,7 +676,7 @@ const COMMAND_HANDLERS = {
         } else if (sel) {
           elements = Array.from(document.querySelectorAll(sel)).slice(0, maxItems);
         } else {
-          throw new Error("Cần cung cấp selector hoặc xpath.");
+          throw new Error("Either selector or xpath is required.");
         }
 
         return {
@@ -715,7 +715,7 @@ const COMMAND_HANDLERS = {
     const tab = await resolveTab(tabId);
     assertScriptableTab(tab);
     if (!code || typeof code !== "string") {
-      throw new Error("Thiếu tham số code.");
+      throw new Error("Missing 'code' parameter.");
     }
 
     // Prefer CDP Runtime.evaluate for MAIN world when debugger is attached (or auto-attach enabled)
@@ -767,7 +767,7 @@ const COMMAND_HANDLERS = {
     if (!result?.ok) {
       throw new Error(
         result?.error ||
-          "Thực thi JS thất bại (trang có thể chặn eval bằng CSP — hãy bật DevTools debugger để bỏ qua CSP)."
+          "JS execution failed (page CSP may block eval — enable DevTools debugger to bypass CSP)."
       );
     }
     return { engine: `scripting-${world.toLowerCase()}`, value: result.value };
@@ -791,7 +791,7 @@ const COMMAND_HANDLERS = {
     assertScriptableTab(tab);
 
     if (action === "wait_for_selector") {
-      if (!selector) throw new Error("Cần selector cho wait_for_selector.");
+      if (!selector) throw new Error("Selector is required for wait_for_selector.");
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         const found = await execInTab(
@@ -802,7 +802,7 @@ const COMMAND_HANDLERS = {
         if (found) return { found: true, selector };
         await new Promise((r) => setTimeout(r, 250));
       }
-      throw new Error(`Timeout sau ${timeoutMs}ms không thấy selector: ${selector}`);
+      throw new Error(`Timed out after ${timeoutMs}ms waiting for selector: ${selector}`);
     }
 
     if (action === "scroll") {
@@ -811,7 +811,7 @@ const COMMAND_HANDLERS = {
         (sel, sx, sy) => {
           if (sel) {
             const el = document.querySelector(sel);
-            if (!el) throw new Error(`Không tìm thấy selector: ${sel}`);
+            if (!el) throw new Error(`Selector not found: ${sel}`);
             el.scrollIntoView({ behavior: "instant", block: "center", inline: "center" });
             return { scrolled: true, target: sel };
           }
@@ -844,7 +844,7 @@ const COMMAND_HANDLERS = {
         },
         [selector]
       );
-      if (!coords) throw new Error(`Không tìm thấy phần tử: ${selector}`);
+      if (!coords) throw new Error(`Element not found: ${selector}`);
     }
 
     // CDP Trusted Input for mouse/keyboard actions
@@ -910,7 +910,7 @@ const COMMAND_HANDLERS = {
       tab.id,
       (act, sel, val, k) => {
         const el = sel ? document.querySelector(sel) : document.activeElement;
-        if (!el) throw new Error(`Không tìm thấy phần tử: ${sel}`);
+        if (!el) throw new Error(`Element not found: ${sel}`);
         el.scrollIntoView({ behavior: "instant", block: "center" });
 
         if (act === "click" || act === "dblclick") {
@@ -964,7 +964,7 @@ const COMMAND_HANDLERS = {
           return { ok: true, engine: "dom", action: act, key: keyName };
         }
 
-        throw new Error(`Action không được hỗ trợ: ${act}`);
+        throw new Error(`Unsupported action: ${act}`);
       },
       [action, selector || "", value, key]
     );
@@ -972,9 +972,9 @@ const COMMAND_HANDLERS = {
 
   async page_upload_file({ tabId, selector, files }) {
     assertWriteAllowed("debugger");
-    if (!selector) throw new Error("Cần selector của <input type='file'>.");
+    if (!selector) throw new Error("Selector for <input type='file'> is required.");
     if (!Array.isArray(files) || files.length === 0) {
-      throw new Error("Cần mảng đường dẫn file tuyệt đối trên máy local.");
+      throw new Error("An array of absolute local file paths is required.");
     }
     const tab = await ensureDebuggerAttached(tabId);
     const { root } = await sendCdp(tab.id, "DOM.getDocument", { depth: -1 });
@@ -982,7 +982,7 @@ const COMMAND_HANDLERS = {
       nodeId: root.nodeId,
       selector
     });
-    if (!nodeId) throw new Error(`Không tìm thấy node cho selector: ${selector}`);
+    if (!nodeId) throw new Error(`Node not found for selector: ${selector}`);
     await sendCdp(tab.id, "DOM.setFileInputFiles", {
       nodeId,
       files
@@ -994,7 +994,7 @@ const COMMAND_HANDLERS = {
     if (method.toUpperCase() !== "GET" && method.toUpperCase() !== "HEAD") {
       assertWriteAllowed("write");
     }
-    if (!url) throw new Error("Thiếu URL.");
+    if (!url) throw new Error("Missing URL.");
 
     if (inPageContext) {
       const tab = await resolveTab(tabId);
@@ -1060,7 +1060,7 @@ const COMMAND_HANDLERS = {
       const tab = await resolveTab(tabId);
       contextUrl = tab.url || "";
       const info = extractHostFromUrl(contextUrl);
-      if (!info.valid) throw new Error("Tab hiện tại không có domain HTTP/HTTPS hợp lệ.");
+      if (!info.valid) throw new Error("Active tab does not have a valid HTTP/HTTPS domain.");
       targetDomain = useRootDomain ? getRootDomain(info.host) : info.host;
     }
 
@@ -1104,7 +1104,7 @@ const COMMAND_HANDLERS = {
     }
 
     if (!list.length) {
-      throw new Error("Không có cookie hợp lệ để ghi.");
+      throw new Error("No valid cookies to write.");
     }
 
     const results = [];
@@ -1136,7 +1136,7 @@ const COMMAND_HANDLERS = {
     if (!targetDomain) {
       const tab = await resolveTab(tabId);
       const info = extractHostFromUrl(tab.url || "");
-      if (!info.valid) throw new Error("Không xác định được domain để xóa cookie.");
+      if (!info.valid) throw new Error("Unable to determine domain for cookie deletion.");
       targetDomain = getRootDomain(info.host);
     }
 
@@ -1198,7 +1198,7 @@ const COMMAND_HANDLERS = {
     const tab = await resolveTab(tabId);
     assertScriptableTab(tab);
     if (!entries || typeof entries !== "object") {
-      throw new Error("Cần object entries { key: value }.");
+      throw new Error("Object 'entries' { key: value } is required.");
     }
     return execInTab(
       tab.id,
@@ -1269,7 +1269,7 @@ const COMMAND_HANDLERS = {
     assertWriteAllowed("cookies");
     const tab = await resolveTab(tabId);
     const targetOrigin = origin || extractHostFromUrl(tab.url || "").origin;
-    if (!targetOrigin) throw new Error("Không xác định được origin.");
+    if (!targetOrigin) throw new Error("Unable to determine origin.");
 
     await chrome.browsingData.remove(
       { origins: [targetOrigin] },
@@ -1322,7 +1322,7 @@ const COMMAND_HANDLERS = {
     const tab = await resolveTab(tabId);
     const store = runtime.attachedTabs.get(tab.id);
     if (!store) {
-      throw new Error("DevTools chưa bật trên tab này. Hãy bật DevTools trước để ghi lại Network.");
+      throw new Error("DevTools is not enabled on this tab. Enable DevTools first to capture Network.");
     }
     let items = store.networkList;
     if (urlIncludes) {
@@ -1347,10 +1347,10 @@ const COMMAND_HANDLERS = {
   },
 
   async devtools_get_response_body({ tabId, requestId }) {
-    if (!requestId) throw new Error("Thiếu requestId.");
+    if (!requestId) throw new Error("Missing requestId.");
     const tab = await resolveTab(tabId);
     if (!runtime.attachedTabs.has(tab.id)) {
-      throw new Error("DevTools chưa bật trên tab này.");
+      throw new Error("DevTools is not enabled on this tab.");
     }
     const res = await sendCdp(tab.id, "Network.getResponseBody", { requestId });
     const body = res.body || "";
@@ -1367,7 +1367,7 @@ const COMMAND_HANDLERS = {
     const tab = await resolveTab(tabId);
     const store = runtime.attachedTabs.get(tab.id);
     if (!store) {
-      throw new Error("DevTools chưa bật trên tab này. Hãy bật DevTools trước để ghi lại Console.");
+      throw new Error("DevTools is not enabled on this tab. Enable DevTools first to capture Console.");
     }
     let items = store.consoleLogs;
     if (level) {
@@ -1419,7 +1419,7 @@ const COMMAND_HANDLERS = {
   async devtools_cdp_command({ tabId, method, params = {} }) {
     assertWriteAllowed("debugger");
     if (!method || typeof method !== "string") {
-      throw new Error("Cần tên CDP method, ví dụ: 'DOM.getDocument' hoặc 'Page.reload'.");
+      throw new Error("CDP method name is required, e.g. 'DOM.getDocument' or 'Page.reload'.");
     }
     const tab = await ensureDebuggerAttached(tabId);
     const result = await sendCdp(tab.id, method, params || {});
@@ -1429,7 +1429,7 @@ const COMMAND_HANDLERS = {
   /* --- Downloads --- */
   async downloads_start({ url, filename, saveAs = false }) {
     assertWriteAllowed("write");
-    if (!url) throw new Error("Thiếu URL để tải xuống.");
+    if (!url) throw new Error("Missing URL to download.");
     const downloadId = await chrome.downloads.download({
       url,
       filename: filename || undefined,
@@ -1600,7 +1600,7 @@ async function connectBridge() {
 
   if (!reachable) {
     runtime.wsStatus = "disconnected";
-    runtime.wsError = "Local Bridge chưa chạy (hãy bật Node.js bridge hoặc kết nối từ Claude/Codex/Antigravity).";
+    runtime.wsError = "Local Bridge is not running (start the Node.js bridge or connect from Claude/Codex/Antigravity).";
     updateBadge();
     broadcastStatusToPopup();
     scheduleReconnect();
@@ -1652,7 +1652,7 @@ async function connectBridge() {
   };
 
   ws.onerror = () => {
-    runtime.wsError = "Không kết nối được tới Local Bridge (chưa chạy Node.js bridge hoặc sai cổng).";
+    runtime.wsError = "Could not connect to Local Bridge (Node.js bridge not running or wrong port).";
   };
 
   ws.onclose = () => {
@@ -1751,7 +1751,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             ok: false,
             needsInstall: Boolean(nativeRes.needsInstall),
             extensionId: chrome.runtime.id,
-            error: nativeRes.response?.error || nativeRes.error || "Không thể khởi động Local Bridge.",
+            error: nativeRes.response?.error || nativeRes.error || "Failed to start Local Bridge.",
             status: getStatusSnapshot()
           });
           break;
@@ -1772,7 +1772,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             ok: false,
             needsInstall: Boolean(nativeRes.needsInstall),
             extensionId: chrome.runtime.id,
-            error: nativeRes.response?.error || nativeRes.error || "Không thể dừng Local Bridge.",
+            error: nativeRes.response?.error || nativeRes.error || "Failed to stop Local Bridge.",
             status: getStatusSnapshot()
           });
           break;

@@ -5,7 +5,7 @@ export const FORMAT_META = {
     shortLabel: "Netscape",
     ext: "txt",
     mime: "text/plain",
-    desc: "Tương thích yt-dlp, curl, wget, aria2"
+    desc: "Compatible with yt-dlp, curl, wget, aria2"
   },
   json: {
     id: "json",
@@ -13,7 +13,7 @@ export const FORMAT_META = {
     shortLabel: "JSON",
     ext: "json",
     mime: "application/json",
-    desc: "Tương thích Puppeteer, Playwright, EditThisCookie"
+    desc: "Compatible with Puppeteer, Playwright, EditThisCookie"
   },
   header: {
     id: "header",
@@ -21,7 +21,7 @@ export const FORMAT_META = {
     shortLabel: "Header",
     ext: "txt",
     mime: "text/plain",
-    desc: "Chuỗi HTTP Header: Cookie: key=val; ..."
+    desc: "HTTP Header string: Cookie: key=val; ..."
   },
   curl: {
     id: "curl",
@@ -29,11 +29,12 @@ export const FORMAT_META = {
     shortLabel: "cURL",
     ext: "sh",
     mime: "text/x-shellscript",
-    desc: "Lệnh cURL kèm Cookie & User-Agent"
+    desc: "cURL command with Cookie & User-Agent"
   }
 };
 
 export const DEFAULT_SETTINGS = {
+  language: "en",
   downloadSubfolder: "ChromeDevKit",
   filenameTemplate: "{domain}_cookies.{ext}",
   defaultFormat: "netscape",
@@ -155,6 +156,9 @@ export function buildDownloadPath(settings, context = {}) {
 
 function normalizeSettings(raw) {
   const s = { ...DEFAULT_SETTINGS, ...(raw || {}) };
+  if (!["en", "vi"].includes(s.language)) {
+    s.language = DEFAULT_SETTINGS.language;
+  }
   if (!FORMAT_META[s.defaultFormat]) s.defaultFormat = DEFAULT_SETTINGS.defaultFormat;
   if (!["overwrite", "uniquify", "prompt"].includes(s.conflictAction)) {
     s.conflictAction = DEFAULT_SETTINGS.conflictAction;

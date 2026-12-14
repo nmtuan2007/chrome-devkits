@@ -499,7 +499,7 @@ textarea:focus-visible {
 /* Navigation Tabs */
 .nav-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   margin: 0 16px 10px;
   padding: 4px;
@@ -574,6 +574,104 @@ textarea:focus-visible {
 }
 
 .tab-panel.active {
+  display: flex;
+}
+
+/* Unified Site Data Sub-Navigation & Quick Actions */
+.site-data-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sub-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.sub-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+
+.sub-tab:hover {
+  color: var(--text-primary);
+}
+
+.sub-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent-1);
+}
+
+.sub-tab:not(.active) .tab-badge {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.quick-actions-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.quick-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+
+.quick-pill:hover {
+  border-color: var(--accent-1);
+  color: var(--accent-1);
+  background: var(--accent-soft);
+}
+
+.quick-pill.danger {
+  color: var(--err);
+  border-color: rgba(248, 113, 113, 0.25);
+  background: var(--err-soft);
+}
+
+.quick-pill.danger:hover {
+  border-color: var(--err);
+  background: rgba(248, 113, 113, 0.22);
+}
+
+.sub-panel {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  animation: panelFade 150ms ease-out;
+}
+
+.sub-panel.active {
   display: flex;
 }
 

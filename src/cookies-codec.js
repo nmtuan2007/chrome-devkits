@@ -138,7 +138,7 @@ export function buildCookieUrl(domain, path = "/", secure = false) {
 export function parseImportedCookies(rawText, fallbackUrl = "") {
   const trimmed = (rawText || "").trim();
   if (!trimmed) {
-    return { format: "empty", cookies: [], warnings: ["Nội dung trống."] };
+    return { format: "empty", cookies: [], warnings: ["Input is empty."] };
   }
 
   const warnings = [];
@@ -169,7 +169,7 @@ export function parseImportedCookies(rawText, fallbackUrl = "") {
         if (!item || typeof item !== "object" || !item.name) continue;
         const domain = item.domain || fallbackHost;
         if (!domain) {
-          warnings.push(`Bỏ qua cookie "${item.name}" vì thiếu domain.`);
+          warnings.push(`Skipped cookie "${item.name}" because domain is missing.`);
           continue;
         }
         const secure = Boolean(item.secure);
@@ -193,7 +193,7 @@ export function parseImportedCookies(rawText, fallbackUrl = "") {
       }
       return { format: "json", cookies, warnings };
     } catch (err) {
-      return { format: "json", cookies: [], warnings: [`JSON không hợp lệ: ${err.message}`] };
+      return { format: "json", cookies: [], warnings: [`Invalid JSON: ${err.message}`] };
     }
   }
 
@@ -215,7 +215,7 @@ export function parseImportedCookies(rawText, fallbackUrl = "") {
       }
       const cols = line.split("\t");
       if (cols.length < 7) {
-        warnings.push(`Dòng Netscape thiếu cột: ${rawLine.slice(0, 40)}...`);
+        warnings.push(`Netscape line missing columns: ${rawLine.slice(0, 40)}...`);
         continue;
       }
       const [domain, _sub, path, secureStr, expiryStr, name, ...valueParts] = cols;
@@ -245,7 +245,7 @@ export function parseImportedCookies(rawText, fallbackUrl = "") {
       return {
         format: "header",
         cookies: [],
-        warnings: ["Cần có domain hiện tại để nhập chuỗi Cookie Header."]
+        warnings: ["An active domain is required to import a Cookie Header string."]
       };
     }
     const cleanHeader = trimmed.replace(/^cookie:\s*/i, "");
@@ -272,7 +272,7 @@ export function parseImportedCookies(rawText, fallbackUrl = "") {
   return {
     format: "unknown",
     cookies: [],
-    warnings: ["Không nhận diện được định dạng (hỗ trợ JSON, Netscape cookies.txt, hoặc Cookie Header)."]
+    warnings: ["Unrecognized format (supports JSON, Netscape cookies.txt, or Cookie Header)."]
   };
 }
 

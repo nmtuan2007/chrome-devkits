@@ -19,19 +19,23 @@ function decodeBase64Url(segment) {
 export function formatDurationMs(ms) {
   const abs = Math.abs(ms);
   const sec = Math.floor(abs / 1000);
-  if (sec < 60) return `${sec} giây`;
+  if (sec < 60) return `${sec}s`;
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} phút`;
+  if (min < 60) return `${min}m`;
   const hr = Math.floor(min / 60);
-  if (hr < 48) return `${hr} giờ ${min % 60} phút`;
+  if (hr < 48) return `${hr}h ${min % 60}m`;
   const days = Math.floor(hr / 24);
-  return `${days} ngày ${hr % 24} giờ`;
+  return `${days}d ${hr % 24}h`;
 }
 
 export function decodeJwt(rawToken) {
   const token = (rawToken || "").trim();
   if (!isJwt(token)) {
-    return { valid: false, error: "Chuỗi không đúng định dạng JWT (header.payload.signature)." };
+    return {
+      valid: false,
+      errorCode: "invalid_format",
+      error: "Invalid JWT format (expected header.payload.signature)."
+    };
   }
 
   try {
@@ -41,7 +45,8 @@ export function decodeJwt(rawToken) {
 
     const nowSec = Math.floor(Date.now() / 1000);
     let expStatus = "no-exp";
-    let expText = "Không có thời hạn (exp)";
+    let expText = "No expiration (exp)";
+    let expDiffMs = null;
     let expiresAt = null;
     let issuedAt = null;
 
@@ -51,17 +56,17 @@ export function decodeJwt(rawToken) {
 
     if (typeof payload.exp === "number") {
       expiresAt = new Date(payload.exp * 1000);
-      const diffMs = (payload.exp - nowSec) * 1000;
-      if (diffMs > 0) {
+      expDiffMs = (payload.exp - nowSec) * 1000;
+      if (expDiffMs > 0) {
         expStatus = "valid";
-        expText = `Còn hạn ${formatDurationMs(diffMs)}`;
+        expText = `Valid for ${formatDurationMs(expDiffMs)}`;
       } else {
         expStatus = "expired";
-        expText = `Đã hết hạn ${formatDurationMs(diffMs)} trước`;
+        expText = `Expired ${formatDurationMs(expDiffMs)} ago`;
       }
     } else if (typeof payload.nbf === "number" && payload.nbf > nowSec) {
       expStatus = "not-yet-valid";
-      expText = "Chưa đến thời điểm hiệu lực (nbf)";
+      expText = "Not yet valid (nbf)";
     }
 
     return {
@@ -71,10 +76,16 @@ export function decodeJwt(rawToken) {
       signature,
       expStatus,
       expText,
+      expDiffMs,
       expiresAt,
       issuedAt
     };
   } catch (err) {
-    return { valid: false, error: `Không thể giải mã JWT: ${err.message}` };
+    return {
+      valid: false,
+      errorCode: "decode_failed",
+      errorDetail: err.message,
+      error: `Cannot decode JWT: ${err.message}`
+    };
   }
 }
